@@ -66,6 +66,18 @@ class OfflineSpeechEngine(
     @Volatile private var decodeThreadRunning = false
     private var decodeThread: Thread? = null
 
+    /** Telemetría para el registro de diagnóstico por sesión. */
+    data class Diag(
+        val procesados: Long = 0,
+        val descartados: Long = 0,
+        val cola: Int = 0,
+        val hiloVivo: Boolean = false,
+        val ultimoParcialLen: Int = 0,
+    )
+
+    private val _diag = MutableStateFlow(Diag())
+    val diag: StateFlow<Diag> = _diag.asStateFlow()
+
     private var lastPartial = ""
     private var feedCalls = 0L
     private var droppedChunks = 0L
@@ -175,6 +187,7 @@ class OfflineSpeechEngine(
                 Log.w(TAG, "cola llena: $droppedChunks chunks descartados (decode no da abasto)")
             }
         }
+        _diag.value = Diag(feedCalls, droppedChunks, pcmQueue.size, decodeThread?.isAlive ?: false, lastPartial.length)
     }
 
     /** Hilo "sherpa-decode": consume la cola y alimenta el reconocedor.
@@ -213,6 +226,9 @@ class OfflineSpeechEngine(
         }
 
         val text = rec.getResult(st).text.trim()
+        if (feedCalls % 150L == 0L) {
+            _diag.value = Diag(feedCalls, droppedChunks, pcmQueue.size, decodeThread?.isAlive ?: false, lastPartial.length)
+        }
         if (text.isNotEmpty() && text != lastPartial) {
             lastPartial = text
             _partial.value = text

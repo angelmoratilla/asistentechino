@@ -17,13 +17,13 @@ object SpeechEngineFactory {
 
     enum class EngineId(val label: String, val prefValue: String) {
         /** Reconocedor nativo de Android vía servicios de Google: gratis, en línea. */
-        GOOGLE_ANDROID("Google (en línea, gratis)", "online"),
+        GOOGLE_ANDROID("Google en línea (necesita red)", "online"),
 
-        /** Reconocedor en el dispositivo (API 31+): sin red, sin pitidos, modelo offline. */
-        GOOGLE_ON_DEVICE("En el dispositivo (sin red)", "ondevice"),
+        /** Reconocedor en el dispositivo (API 31+): sin red, sin pitidos, modelo descargado. */
+        GOOGLE_ON_DEVICE("Google sin conexión (en el móvil)", "ondevice"),
 
         /** Fase 1: sherpa-onnx 100 % offline, la app dueña del micrófono. */
-        OFFLINE_SHERPA("Offline sherpa-onnx (chino)", "offline"),
+        OFFLINE_SHERPA("Sherpa sin conexión (beta, chino)", "offline"),
     }
 
     fun fromPrefValue(prefValue: String): EngineId =

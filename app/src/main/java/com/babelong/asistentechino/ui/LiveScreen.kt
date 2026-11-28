@@ -542,24 +542,27 @@ private fun SettingsSheet(
                     FilterChip(
                         selected = ui.engineId == "ondevice",
                         onClick = { onEngineId("ondevice") },
-                        label = { Text("En el dispositivo") },
+                        label = { Text("Google en el móvil") },
                         enabled = ui.onDeviceAvailable,
                     )
                     FilterChip(
                         selected = ui.engineId == "offline",
                         onClick = { onEngineId("offline") },
-                        label = { Text("Offline (beta)") },
+                        label = { Text("Sherpa (beta)") },
                     )
                 }
                 Text(
                     when {
                         ui.engineId == "offline" ->
-                            "«Offline»: sin red y sin pitidos, graba y transcribe a la vez. " +
-                                "Solo chino de momento (beta)."
+                            "«Sherpa»: 100 % sin conexión, graba y transcribe a la vez. " +
+                                "Solo chino, en beta. En aula ruidosa puede ir justo."
+                        ui.engineId == "ondevice" ->
+                            "«Google en el móvil»: el modelo de Google descargado en el teléfono. " +
+                                "Sin red, sin pitidos — funcionó muy bien en la clase del 28/11."
                         ui.onDeviceAvailable ->
-                            "«En el dispositivo»: sin pitidos y sin conexión, pero algo menos preciso."
+                            "«Google en el móvil» disponible: recomendado para clase."
                         else ->
-                            "«En el dispositivo» no está disponible en este móvil (requiere Android 12+ " +
+                            "«Google en el móvil» no está disponible en este móvil (requiere Android 12+ " +
                                 "y el modelo offline de Google)."
                     },
                     style = MaterialTheme.typography.bodySmall,
