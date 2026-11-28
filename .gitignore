@@ -9,3 +9,6 @@ captures/
 .kotlin/
 
 .zcode/
+
+# Modelo offline (160 MB): fuera del repo, se descarga con scripts/descargar_modelo.sh
+app/src/main/assets/model/

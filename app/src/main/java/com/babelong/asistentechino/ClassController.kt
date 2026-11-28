@@ -138,7 +138,7 @@ object ClassController {
      */
     fun start(language: String, muteBeep: Boolean, recordAudio: Boolean, engineId: String): Boolean {
         if (_isListening.value) return true
-        val file = sessions.newSession(language)
+        val file = sessions.newSession(language, engineId)
         startedAtMs = System.currentTimeMillis()
         sessionId = file.nameWithoutExtension
         sessionFile = file

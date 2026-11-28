@@ -7,8 +7,8 @@ import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.OnlineStream
-import com.k2fsa.sherpa.onnx.OnlineZipformer2CtcModelConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -68,6 +68,7 @@ class OfflineSpeechEngine(
 
     private var lastPartial = ""
     private var feedCalls = 0L
+    private var droppedChunks = 0L
     private var pcmDumpFile: File? = null
 
     override fun start(config: RecognitionConfig) {
@@ -86,8 +87,10 @@ class OfflineSpeechEngine(
             val recognizerCfg = OnlineRecognizerConfig(
                 featConfig = FeatureConfig(sampleRate = 16_000, featureDim = 80),
                 modelConfig = OnlineModelConfig(
-                    zipformer2Ctc = OnlineZipformer2CtcModelConfig(
-                        model = File(modelDir, "model.int8.onnx").absolutePath,
+                    transducer = OnlineTransducerModelConfig(
+                        encoder = File(modelDir, "encoder.int8.onnx").absolutePath,
+                        decoder = File(modelDir, "decoder.onnx").absolutePath,
+                        joiner = File(modelDir, "joiner.int8.onnx").absolutePath,
                     ),
                     tokens = File(modelDir, "tokens.txt").absolutePath,
                     numThreads = 2,
@@ -166,10 +169,18 @@ class OfflineSpeechEngine(
             } catch (_: Exception) {
             }
         }
-        pcmQueue.offer(samples)
+        if (!pcmQueue.offer(samples)) {
+            droppedChunks += 1
+            if (droppedChunks % 50L == 1L) {
+                Log.w(TAG, "cola llena: $droppedChunks chunks descartados (decode no da abasto)")
+            }
+        }
     }
 
-    /** Hilo "sherpa-decode": consume la cola y alimenta el reconocedor. */
+    /** Hilo "sherpa-decode": consume la cola y alimenta el reconocedor.
+     *  A prueba de excepciones: un fallo por chunk se registra y SIGUE — en clase
+     *  descubrimos que si este hilo muere, el m4a sigue creciendo pero la
+     *  transcripción queda muerta para siempre (nadie lo ve en pantalla). */
     private fun startDecodeThread() {
         decodeThreadRunning = true
         decodeThread = Thread({
@@ -179,7 +190,11 @@ class OfflineSpeechEngine(
                 } catch (_: InterruptedException) {
                     null
                 } ?: continue
-                processSamples(samples)
+                try {
+                    processSamples(samples)
+                } catch (e: Exception) {
+                    Log.w(TAG, "excepción en decodificación (se ignora el chunk): ${e.message}")
+                }
             }
         }, "sherpa-decode").apply { start() }
     }
@@ -271,6 +286,8 @@ class OfflineSpeechEngine(
      */
     private fun ensureModelCopied(modelDir: File): Boolean = try {
         modelDir.mkdirs()
+        // Limpieza del modelo antiguo (CTC abril) tras migrar al transducer.
+        for (legacy in LEGACY_FILES) File(modelDir, legacy).delete()
         for (name in MODEL_FILES) {
             val target = File(modelDir, name)
             if (target.exists() && target.length() > 0L) continue // ya copiado
@@ -309,7 +326,9 @@ class OfflineSpeechEngine(
     companion object {
         private const val TAG = "OfflineSpeechEngine"
         private const val MODEL_DIR = "model"
-        private val MODEL_FILES = listOf("model.int8.onnx", "tokens.txt", "bbpe.model")
+        private val MODEL_FILES = listOf("encoder.int8.onnx", "decoder.onnx", "joiner.int8.onnx", "tokens.txt")
+        /** Ficheros del modelo antiguo (CTC abril) que limpiamos al migrar. */
+        private val LEGACY_FILES = listOf("model.int8.onnx", "bbpe.model")
 
         /** Código interno: modelo/almacenamiento no disponible. */
         const val ERROR_MODEL = -110
