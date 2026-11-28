@@ -28,7 +28,7 @@ class SessionRepository(context: Context) {
         File(context.getExternalFilesDir(null), "clases").apply { mkdirs() }
 
     /** Crea el fichero de una sesión nueva (con marca horaria única) y escribe su cabecera. */
-    fun newSession(language: String): File {
+    fun newSession(language: String, motor: String = "online"): File {
         val stamp = SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US).format(Date())
         var candidate = File(dir, "$stamp.txt")
         var i = 1
@@ -41,6 +41,7 @@ class SessionRepository(context: Context) {
                 appendLine("# AsistenteChino v1")
                 appendLine("# inicio=${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
                 appendLine("# idioma=$language")
+                appendLine("# motor=$motor")
             },
         )
         return candidate
