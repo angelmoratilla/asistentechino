@@ -210,6 +210,10 @@ líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
 - **Confusión de nombres corregida**: los chips ahora son «Google en línea» /
   «Google en el móvil» / «Sherpa (beta)» — el usuario mezclaba «En el dispositivo»
   con «Offline (beta)».
+- **Fix del silencio VERIFICADO (28/11)**: sesión del usuario con 2,7 min de
+  silencio → sigue viva en el mismo motor, sin reversión, sin crash. (Detalle:
+  con el fix, el engine en silencio no emite NO_MATCH cada 5-8 s como se esperaba —
+  0 en el log — pero la sesión sobrevive, que es lo que importa.)
 - El usuario pidió trabajar en rama `develop` (main = v1 congelada); Fase 1 commiteada allí.
 - La app está instalada como debug; reinstalar con `-r` conserva datos.
 
