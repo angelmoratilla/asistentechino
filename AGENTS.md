@@ -189,6 +189,13 @@ líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
   Pendiente de pulir antes de fusionar a main: validar precisión con voz humana real
   (no solo TTS), quitar los modos debug cuando ya no hagan falta, y decidir el fluxo
   del ajuste de grabación con el motor offline.
+- **CRASH nativo en clase real resuelto (28/11)**: el transducer de junio con el
+  `tokens.txt` VIEJO (abril) que quedó en filesDir tras la migración abortaba en
+  `getResult` (vocabulario desalineado → SIGABRT vía std::terminate). Arreglo
+  estructural: `MODEL_VERSION` en OfflineSpeechEngine — si el marcador en filesDir
+  no coincide con el código, se BORRA el directorio del modelo y se recopia entero.
+  Verificado: transducer + tokens correctos = parciales crecientes, frase final
+  autoguardada (`# motor=offline` en la cabecera, nuevo campo), sin crash.
 - El usuario pidió trabajar en rama `develop` (main = v1 congelada); Fase 1 commiteada allí.
 - La app está instalada como debug; reinstalar con `-r` conserva datos.
 

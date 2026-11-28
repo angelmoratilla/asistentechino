@@ -285,9 +285,15 @@ class OfflineSpeechEngine(
      * lee mejor rutas reales que assets comprimidos). Idempotente.
      */
     private fun ensureModelCopied(modelDir: File): Boolean = try {
-        modelDir.mkdirs()
-        // Limpieza del modelo antiguo (CTC abril) tras migrar al transducer.
-        for (legacy in LEGACY_FILES) File(modelDir, legacy).delete()
+        val versionFile = File(modelDir, "version")
+        val needsFullCopy = !versionFile.exists() ||
+            versionFile.readText().trim() != MODEL_VERSION
+        if (needsFullCopy) {
+            // Modelo distinto (o primera vez): borrar y recopiar TODO — mezclar
+            // ficheros de versiones distintas aborta el reconocedor.
+            modelDir.deleteRecursively()
+            modelDir.mkdirs()
+        }
         for (name in MODEL_FILES) {
             val target = File(modelDir, name)
             if (target.exists() && target.length() > 0L) continue // ya copiado
@@ -295,6 +301,7 @@ class OfflineSpeechEngine(
                 target.outputStream().use { output -> input.copyTo(output) }
             }
         }
+        versionFile.writeText(MODEL_VERSION)
         true
     } catch (e: Exception) {
         Log.w(TAG, "copiando modelo offline: ${e.message}")
@@ -327,8 +334,13 @@ class OfflineSpeechEngine(
         private const val TAG = "OfflineSpeechEngine"
         private const val MODEL_DIR = "model"
         private val MODEL_FILES = listOf("encoder.int8.onnx", "decoder.onnx", "joiner.int8.onnx", "tokens.txt")
-        /** Ficheros del modelo antiguo (CTC abril) que limpiamos al migrar. */
-        private val LEGACY_FILES = listOf("model.int8.onnx", "bbpe.model")
+        /**
+         * Versión del modelo en assets. CAMBIA CUANDO CAMBIE EL MODELO: si el
+         * marcador en filesDir no coincide, se borra el directorio entero y se
+         * recopia. Sin esto, un tokens.txt del modelo antiguo junto al .onnx del
+         * nuevo hace abortar a getResult (vocabulario desalineado) — bug real.
+         */
+        private const val MODEL_VERSION = "june-transducer-2025-06-30-v1"
 
         /** Código interno: modelo/almacenamiento no disponible. */
         const val ERROR_MODEL = -110
