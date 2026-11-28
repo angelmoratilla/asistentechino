@@ -129,6 +129,17 @@ class GoogleSpeechEngine(
                 failFatal(error, "Falta el permiso de micrófono. Concédelo en Ajustes y vuelve a intentarlo.")
                 return
             }
+            // NO_MATCH / SPEECH_TIMEOUT son la respuesta NORMAL al silencio
+            // (una clase tiene pausas de 30-40 s: el profesor escribe, los alumnos
+            // hacen ejercicios). No cuentan como fallo — solo reinician la escucha.
+            // Contarlas hacía que una pausa de clase disparara 6 "fallos" seguidos
+            // y la reversión cambiara al motor online sola (bug de clase real).
+            if (error == SpeechRecognizer.ERROR_NO_MATCH ||
+                error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+            ) {
+                scheduleRestart(recreate = false)
+                return
+            }
             consecutiveFailures++
             val serverish = isServerError(error)
             val maxFailures = if (serverish) MAX_SERVER_FAILURES else MAX_CONSECUTIVE_FAILURES

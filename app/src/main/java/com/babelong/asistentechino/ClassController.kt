@@ -8,6 +8,7 @@ import com.babelong.asistentechino.data.TranscriptLine
 import com.babelong.asistentechino.speech.EngineState
 import com.babelong.asistentechino.speech.GoogleSpeechEngine
 import com.babelong.asistentechino.speech.RecognitionConfig
+import com.babelong.asistentechino.speech.OfflineSpeechEngine
 import com.babelong.asistentechino.speech.SpeechEngine
 import com.babelong.asistentechino.speech.SpeechEngineFactory
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +24,9 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Cerebro de la sesión de clase, independiente de la Activity.
@@ -101,6 +105,8 @@ object ClassController {
     private var currentMuteBeep = true
     private var lastEngineActivityMs = 0L
     private var starvationJob: Job? = null
+    private var debugLogJob: Job? = null
+    private var debugLogFile: File? = null
 
     fun init(context: Context) {
         if (::appContext.isInitialized) return
@@ -174,7 +180,46 @@ object ClassController {
         observeEngineIfNeeded()
         startTimer()
         startStarvationMonitor()
+        startDebugLog()
+        debugLog("sesión iniciada motor=$engineId grabando=$_recording")
         return recorded
+    }
+
+    /** Registro de diagnóstico por sesión (classes/<id>.log) — clave para
+     *  diagnosticar fallos en clase real sin conexión al ordenador. */
+    private fun debugLog(line: String) {
+        try {
+            debugLogFile?.appendText(
+                "${SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())} $line\n",
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun startDebugLog() {
+        val file = sessionFile ?: return
+        debugLogFile = File(file.parentFile, file.nameWithoutExtension + ".log")
+        debugLogJob?.cancel()
+        debugLogJob = scope.launch {
+            var lastProcessed = 0L
+            var lastDropped = 0L
+            while (_isListening.value) {
+                delay(30_000)
+                val diagLine = (activeEngineRef as? OfflineSpeechEngine)?.let { off ->
+                    val d = off.diag.value
+                    val processedDelta = d.procesados - lastProcessed
+                    lastProcessed = d.procesados
+                    val droppedDelta = d.descartados - lastDropped
+                    lastDropped = d.descartados
+                    "procesados=+$processedDelta cola=${d.cola} " +
+                        "descartes=+$droppedDelta hilo=${d.hiloVivo} parcial=${d.ultimoParcialLen}ch"
+                } ?: ""
+                debugLog(
+                    "motor=$activeEngineId $diagLine " +
+                        "reinicios=${activeEngineRef?.restartCount?.value ?: 0} parcialesUI='${_partial.value.take(20)}'",
+                )
+            }
+        }
     }
 
     fun stop() {
@@ -186,6 +231,10 @@ object ClassController {
         sessionId = null
         timerJob?.cancel()
         starvationJob?.cancel()
+        debugLogJob?.cancel()
+        debugLogJob = null
+        debugLog("sesión parada")
+        debugLogFile = null
         activeEngineRef = null
         _isListening.value = false
         _partial.value = ""

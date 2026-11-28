@@ -196,6 +196,20 @@ líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
   no coincide con el código, se BORRA el directorio del modelo y se recopia entero.
   Verificado: transducer + tokens correctos = parciales crecientes, frase final
   autoguardada (`# motor=offline` en la cabecera, nuevo campo), sin crash.
+- **Clase del 28/11 (08:33-10:02, 89 min, clase online vista en el PC)**: la app con el
+  motor «Google en el móvil» (on-device) transcribió **614 líneas / 10.110 caracteres con
+  densidad uniforme los 89 min** + grabación completa de 64 MB — la mejor sesión hasta
+  la fecha. El modelo offline de Google para zh-CN se descargó al móvil en algún momento
+  (el código 12 de hace semanas ya no aparece).
+- **BUG de clase real (28/11) — el que el usuario reportó**: durante las PAUSAS de clase
+  (30-40 s de silencio), el reconocedor online emite NO_MATCH cada 5-8 s; 6 seguidos
+  contaban como fallo fatal → la reversión del VM cambiaba sola a «Google en línea»
+  (exactamente el «se pasa al modelo online» que el usuario observó). FIX: NO_MATCH /
+  SPEECH_TIMEOUT ya NO cuentan como fallos — solo reinician la escucha (los fallos
+  reales: red, servidor, cliente, busy, audio siguen contando).
+- **Confusión de nombres corregida**: los chips ahora son «Google en línea» /
+  «Google en el móvil» / «Sherpa (beta)» — el usuario mezclaba «En el dispositivo»
+  con «Offline (beta)».
 - El usuario pidió trabajar en rama `develop` (main = v1 congelada); Fase 1 commiteada allí.
 - La app está instalada como debug; reinstalar con `-r` conserva datos.
 
