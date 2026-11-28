@@ -19,8 +19,12 @@ España). UI en español. Todo gratis, sin API keys.
 ## Entorno de este equipo (importante)
 
 - **Git/GitHub**: remoto `origin` = `git@github.com:angelmoratilla/asistentechino.git`
-  (rama `main`, identidad local del repo: Angel Moratilla `<angelmoratilla@gmail.com>`).
+  (ramas `main` = v1 congelada y `develop` = trabajo en curso; identidad local del repo:
+  Angel Moratilla `<angelmoratilla@gmail.com>`). Este proyecto es PERSONAL: cambiar a la
+  clave personal antes de push (`~/.ssh/scriptSSHangelmoratilla.sh`) y devolver la de
+  trabajo después (`~/.ssh/scriptSSHamoratilla.sh`).
   `.zcode/` está excluido en `.gitignore` (planes internos de la herramienta).
+  El modelo offline transducer (153 MB) NO está en el repo: `scripts/descargar_modelo.sh`.
 
 - Proyecto: `/home/angel/almacen/trabajo/ZAI/asistenteChino` (`almacen` es symlink a `/media/almacen`).
 - **JDK 17**: `~/tools/jdk17` (Temurin, descargado a mano; el Java del sistema es 11 y NO sirve).
@@ -33,6 +37,10 @@ España). UI en español. Todo gratis, sin API keys.
 ### Comandos
 
 ```bash
+# ANTES de compilar la APK con el motor offline: el modelo transducer de junio
+# (160 MB) NO está en el repo (GitHub limita a 100 MB). Descargarlo una vez:
+./scripts/descargar_modelo.sh
+
 # compilar + tests (SIEMPRE con JAVA_HOME; si filtras la salida con grep/pipe,
 # verifica tú el exit code — ya nos ha pasado instalar una APK vieja por esto)
 JAVA_HOME=/home/angel/tools/jdk17 ANDROID_HOME=/home/angel/Android/Sdk ./gradlew assembleDebug testDebugUnitTest
