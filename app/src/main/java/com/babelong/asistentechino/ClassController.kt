@@ -8,6 +8,7 @@ import com.babelong.asistentechino.data.TranscriptLine
 import com.babelong.asistentechino.speech.EngineState
 import com.babelong.asistentechino.speech.GoogleSpeechEngine
 import com.babelong.asistentechino.speech.RecognitionConfig
+import com.babelong.asistentechino.speech.DiagnosableEngine
 import com.babelong.asistentechino.speech.OfflineSpeechEngine
 import com.babelong.asistentechino.speech.SpeechEngine
 import com.babelong.asistentechino.speech.SpeechEngineFactory
@@ -211,15 +212,19 @@ object ClassController {
             var lastDropped = 0L
             while (_isListening.value) {
                 delay(30_000)
-                val diagLine = (activeEngineRef as? OfflineSpeechEngine)?.let { off ->
-                    val d = off.diag.value
-                    val processedDelta = d.procesados - lastProcessed
-                    lastProcessed = d.procesados
-                    val droppedDelta = d.descartados - lastDropped
-                    lastDropped = d.descartados
-                    "procesados=+$processedDelta cola=${d.cola} " +
-                        "descartes=+$droppedDelta hilo=${d.hiloVivo} parcial=${d.ultimoParcialLen}ch"
-                } ?: ""
+                val diagLine = when (val eng = activeEngineRef) {
+                    is OfflineSpeechEngine -> {
+                        val d = eng.diag.value
+                        val processedDelta = d.procesados - lastProcessed
+                        lastProcessed = d.procesados
+                        val droppedDelta = d.descartados - lastDropped
+                        lastDropped = d.descartados
+                        "procesados=+$processedDelta cola=${d.cola} " +
+                            "descartes=+$droppedDelta hilo=${d.hiloVivo} parcial=${d.ultimoParcialLen}ch"
+                    }
+                    is DiagnosableEngine -> eng.diagLine.value
+                    else -> ""
+                }
                 debugLog(
                     "motor=$activeEngineId $diagLine " +
                         "reinicios=${activeEngineRef?.restartCount?.value ?: 0} parcialesUI='${_partial.value.take(20)}'",

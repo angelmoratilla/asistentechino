@@ -39,7 +39,7 @@ class GoogleSpeechEngine(
      * Google descargado y algo menos de precisión.
      */
     private val onDevice: Boolean = false,
-) : SpeechEngine {
+) : SpeechEngine, DiagnosableEngine {
 
     private val _partial = MutableStateFlow("")
     override val partial: StateFlow<String> = _partial.asStateFlow()
@@ -49,6 +49,19 @@ class GoogleSpeechEngine(
 
     private val _restartCount = MutableStateFlow(0)
     override val restartCount: StateFlow<Int> = _restartCount.asStateFlow()
+
+    /** Telemetría para el registro por sesión (ver DiagnosableEngine). */
+    private var errCount = 0L
+    private var lastErrCode = 0
+    private var readyCount = 0L
+    private var lastReadyAtMs = 0L
+    private val _diagLine = MutableStateFlow("")
+    override val diagLine: StateFlow<String> = _diagLine.asStateFlow()
+
+    private fun updateDiagLine() {
+        val ago = if (lastReadyAtMs == 0L) -1 else System.currentTimeMillis() - lastReadyAtMs
+        _diagLine.value = "errores=$errCount últimoError=$lastErrCode ready=$readyCount haceMs=$ago"
+    }
 
     private val _finals = MutableSharedFlow<FinalSegment>(
         extraBufferCapacity = 64,
@@ -109,6 +122,9 @@ class GoogleSpeechEngine(
             if (gen != generation || !isRunning) return
             handler.removeCallbacks(watchdogRunnable)
             consecutiveFailures = 0
+            readyCount += 1
+            lastReadyAtMs = System.currentTimeMillis()
+            updateDiagLine()
             _state.value = EngineState.Listening
             Log.d(TAG, "onReadyForSpeech gen=$gen")
         }
@@ -123,6 +139,9 @@ class GoogleSpeechEngine(
 
         override fun onError(error: Int) {
             Log.d(TAG, "onError code=$error running=$isRunning gen=$gen")
+            errCount += 1
+            lastErrCode = error
+            updateDiagLine()
             if (gen != generation || !isRunning) return
             // Sin permiso no hay nada que reintentar: error fatal.
             if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
