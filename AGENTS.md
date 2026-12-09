@@ -227,6 +227,16 @@ líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
   saliente y el entrante graba en `<id>.pN.m4a` (`audioSegmentsOf` / `Session.audioFiles`,
   reproductor con chips "Parte N" en el detalle). Fix trivial: el log de inicio
   imprimía el objeto StateFlow en vez del valor de grabando.
+- **REPRO del fallo on-device (09/12) — causa confirmada**: iniciar sesión on-device
+  con zh-CN → `code=12` (ERROR_LANGUAGE_NOT_SUPPORTED) × 6 → reversión automática a
+  Sherpa en 12 s, con `# motor-cambio=offline` + segmento `p2.m4a` + telemetría OK.
+  El modelo offline de Google para chino en este móvil es INTERMITENTE: presente el
+  28/11 mañana (89 min perfectos), ausente el 28/11 tarde, el 03/12 y el 09/12
+  (Google lo elimina/evicta bajo presión de almacenamiento o actualizaciones — no hay
+  API estable para retenerlo). CONCLUSIÓN PRÁCTICA: para clases, motores fiables son
+  **Sherpa (offline, siempre presente)** o **Google en línea** (si la red acompaña);
+  on-device es una lotería para zh-CN. Mejora futura posible: checkRecognitionSupport
+  (API 33+) para detectar/descargar el modelo de Google antes de clase.
 - **Problema raíz reportado (09/12)**: «Google en el móvil» falla en clase normal y la
   app pasa sola al online (el usuario lo vivió de nuevo el 03/12). Hipótesis principal:
   CARRERA al arrancar — si el MediaRecorder de la grabación se hace con el micro antes
