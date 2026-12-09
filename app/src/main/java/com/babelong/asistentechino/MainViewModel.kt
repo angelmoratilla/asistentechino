@@ -45,6 +45,7 @@ data class LiveUiState(
     val muteBeep: Boolean = true,
     val recordAudio: Boolean = true,
     val cleanAudioDays: Int = 30,
+    val autoStopMinutes: Int = 120,
     val engineId: String = "online",
     val theme: String = "dark",
     val coloredPinyin: Boolean = false,
@@ -87,6 +88,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             muteBeep = settings.muteBeep,
             recordAudio = settings.recordAudio,
             cleanAudioDays = settings.cleanAudioDays,
+            autoStopMinutes = settings.autoStopMinutes,
             engineId = settings.engineId,
             theme = settings.theme,
             coloredPinyin = settings.coloredPinyin,
@@ -220,6 +222,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setCleanAudioDays(days: Int) {
         settings.cleanAudioDays = days
         _ui.update { it.copy(cleanAudioDays = days) }
+    }
+
+    fun setAutoStopMinutes(minutes: Int) {
+        settings.autoStopMinutes = minutes
+        _ui.update { it.copy(autoStopMinutes = minutes) }
     }
 
     /**

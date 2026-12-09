@@ -269,7 +269,15 @@ líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
   GoogleSpeechEngine publica errores=$errCount últimoError=$code ready=$readyCount
   haceMs=$ago en la línea de diagnóstico del .log de sesión (OfflineSpeechEngine ya
   tenía la suya). La próxima clase dará el diagnóstico exacto de por qué falla.
-- El usuario pidió trabajar en rama `develop` (main = v1 congelada); Fase 1 commiteada allí.
+- **Auto-parada por duración (09/12, petición del usuario tras clases largas)**:
+  setting `auto_parada_min` (chips Nunca/1/60/90/120 min, defecto 120). Al llegar al
+  límite: notificación en canal "avisos" (IMPORTANCE_DEFAULT, sobrevive al FGS,
+  auto-cancel, al tocar abre la app) + notice en la UI + traza en el .log + stop()
+  limpio (finalize + ClassService.stop). El chip "1 min" sirve para verificar en vivo.
+  VERIFICADO: sesión de 60 s exactos → notificación id=3 + # fin= + traza .log.
+  LECCIÓN de automatización: los BACK cierran el ModalBottomSheet entero y los
+  swipe-down al inicio del contenido lo mantienen; los chips con scroll horizontal
+  necesitan swipe izq→der en su fila (y=1466 era la fila de auto-parada).
 - La app está instalada como debug; reinstalar con `-r` conserva datos.
 
 ## Hoja de ruta acordada
