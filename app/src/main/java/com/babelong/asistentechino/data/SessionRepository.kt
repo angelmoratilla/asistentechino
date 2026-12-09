@@ -71,9 +71,41 @@ class SessionRepository(context: Context) {
     /** Audio de la clase grabado junto a la transcripción (m4a), si existe. */
     fun audioFileOf(id: String): File = File(dir, "$id.m4a")
 
+    /**
+     * Segmento de audio N (N ≥ 2) — se crea cuando se cambia de motor a mitad
+     * de clase y la grabación se traspasa al motor nuevo.
+     */
+    fun audioSegmentOf(id: String, index: Int): File =
+        if (index <= 1) audioFileOf(id) else File(dir, "$id.p$index.m4a")
+
+    /** Todos los segmentos de audio de una sesión, en orden. */
+    fun audioSegmentsOf(id: String): List<File> {
+        val main = audioFileOf(id)
+        val extras = dir.listFiles { f -> f.name.startsWith("$id.p") && f.name.endsWith(".m4a") }
+            ?.sortedBy { f -> Regex("""\.p(\d+)\.m4a$""").find(f.name)?.groupValues?.get(1)?.toIntOrNull() ?: 0 }
+            .orEmpty()
+        return (listOf(main).filter { it.exists() } + extras)
+    }
+
+    /** Añade una línea "# motor-cambio=<id>" con la hora actual. */
+    fun appendMotorChange(file: File, engineId: String) {
+        val hora = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        val line = "# motor-cambio=$engineId $hora"
+        val text = file.readText()
+        file.writeText(
+            if (text.contains("# fin=")) {
+                // insertar antes del pie
+                text.replace(Regex("""# fin=.*\n?$"""), "$line\n")
+            } else {
+                text.trimEnd('\n') + "\n" + line + "\n"
+            },
+        )
+    }
+
     fun delete(id: String) {
         File(dir, "$id.txt").delete()
-        audioFileOf(id).delete()
+        dir.listFiles { f -> f.name == "$id.m4a" || (f.name.startsWith("$id.p") && f.name.endsWith(".m4a")) }
+            ?.forEach { it.delete() }
     }
 
     /**
@@ -85,7 +117,11 @@ class SessionRepository(context: Context) {
         val cutoff = System.currentTimeMillis() - keepDays.toLong() * 24 * 60 * 60 * 1000
         dir.listFiles { f -> f.isFile && f.name.endsWith(".txt") }
             ?.filter { it.lastModified() < cutoff }
-            ?.forEach { audioFileOf(it.nameWithoutExtension).delete() }
+            ?.forEach { txt ->
+                val id = txt.nameWithoutExtension
+                dir.listFiles { f -> f.name == "$id.m4a" || (f.name.startsWith("$id.p") && f.name.endsWith(".m4a")) }
+                    ?.forEach { it.delete() }
+            }
     }
 
     /** Cambia (o añade) el título de una sesión en su cabecera. */
@@ -137,7 +173,7 @@ class SessionRepository(context: Context) {
             language = parsed.language,
             title = parsed.title,
             lines = parsed.lines,
-            audioFile = audioFileOf(file.nameWithoutExtension).takeIf { it.exists() },
+            audioFiles = audioSegmentsOf(file.nameWithoutExtension),
         )
     }
 

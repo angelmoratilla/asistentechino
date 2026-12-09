@@ -124,7 +124,7 @@ fun HistoryScreen(
                                         (if (session.title != null) formatSessionDate(session.startedAtMs) + " · " else "") +
                                             "${session.lines.size} líneas · ${session.charCount} 字 · " +
                                             formatClock(session.durationMs) +
-                                            (if (session.audioFile != null) " · con audio" else "") +
+                                            (if (session.audioFiles.isNotEmpty()) " · con audio" else "") +
                                             "\n${session.preview}",
                                     )
                                 },

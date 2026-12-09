@@ -107,6 +107,10 @@ object ClassController {
     private var starvationJob: Job? = null
     private var debugLogJob: Job? = null
     private var debugLogFile: File? = null
+    /** Índice del segmento de audio actual (1 = <id>.m4a, 2 = <id>.p2.m4a…). */
+    private var segmentIndex = 1
+    /** true si la grabación actual la lleva el MediaRecorder del controlador. */
+    private var mediaRecorderActive = false
 
     fun init(context: Context) {
         if (::appContext.isInitialized) return
@@ -164,6 +168,7 @@ object ClassController {
         val engine = engineFor(engineId)
         activeEngineRef = engine
         activeEngineId = engineId
+        segmentIndex = 1
         val recordFile = if (recordAudio && engineId == "offline") {
             sessions.audioFileOf(file.nameWithoutExtension)
         } else {
@@ -172,16 +177,17 @@ object ClassController {
         engine.start(RecognitionConfig(languageTag = language, muteBeep = muteBeep, recordToFile = recordFile))
         val recorded = when {
             engineId == "offline" -> recordAudio
-            recordAudio -> startRecorder()
+            recordAudio -> startRecorder(sessions.audioFileOf(file.nameWithoutExtension))
             else -> true
         }
+        mediaRecorderActive = engineId != "offline" && recorded
         _recording.value = recordAudio && recorded
 
         observeEngineIfNeeded()
         startTimer()
         startStarvationMonitor()
         startDebugLog()
-        debugLog("sesión iniciada motor=$engineId grabando=$_recording")
+        debugLog("sesión iniciada motor=$engineId grabando=${_recording.value}")
         return recorded
     }
 
@@ -235,6 +241,8 @@ object ClassController {
         debugLogJob = null
         debugLog("sesión parada")
         debugLogFile = null
+        segmentIndex = 1
+        mediaRecorderActive = false
         activeEngineRef = null
         _isListening.value = false
         _partial.value = ""
@@ -242,15 +250,43 @@ object ClassController {
     }
 
     /**
-     * Reanuda la sesión actual con OTRO motor (misma grabación y fichero):
-     * para reversiones automáticas cuando un motor no funciona con el idioma.
+     * Reanuda la sesión actual con OTRO motor. El traspaso es completo y VERAZ:
+     *  - actualiza activeEngineId (la cabecera # motor= del arranque puede quedar
+     *    antigua; el cambio queda registrado como línea "# motor-cambio="),
+     *  - la grabación se traspasa por SEGMENTOS: el segmento del motor saliente
+     *    se finaliza y el entrante graba en uno nuevo (<id>.pN.m4a) — nunca se
+     *    pierde el audio ni se mezclan mecanismos de grabación.
      */
     fun restartWithEngine(engineId: String) {
         if (!_isListening.value) return
+        val wasRecording = _recording.value
+        // 1) finalizar el segmento actual (MediaRecorder propio, o el del motor
+        //    offline, que se cierra con su stop()).
         activeEngineRef?.stop()
+        stopRecorder()
+        // 2) motor nuevo
         val engine = engineFor(engineId)
         activeEngineRef = engine
-        engine.start(RecognitionConfig(languageTag = currentLanguage, muteBeep = currentMuteBeep))
+        activeEngineId = engineId
+        // 3) traspaso de grabación en un segmento nuevo
+        var recFile: File? = null
+        if (wasRecording) {
+            segmentIndex += 1
+            recFile = sessions.audioSegmentOf(sessionId ?: "sesion", segmentIndex)
+        }
+        if (engineId == "offline") {
+            engine.start(RecognitionConfig(languageTag = currentLanguage, muteBeep = currentMuteBeep, recordToFile = recFile))
+            mediaRecorderActive = false
+            _recording.value = recFile != null
+        } else {
+            val recorded = recFile?.let { startRecorder(it) } ?: false
+            mediaRecorderActive = recorded
+            _recording.value = recorded
+            engine.start(RecognitionConfig(languageTag = currentLanguage, muteBeep = currentMuteBeep))
+        }
+        // 4) registro veraz del cambio
+        sessionFile?.let { sessions.appendMotorChange(it, engineId) }
+        debugLog("cambio de motor → $engineId (segmento de audio $segmentIndex)")
         lastEngineActivityMs = System.currentTimeMillis()
     }
 
@@ -336,9 +372,7 @@ object ClassController {
 
     // ----- Grabación de audio (AAC 96 kbps mono, ~43 MB/h) -----
 
-    private fun startRecorder(): Boolean = try {
-        val file = sessionFile ?: return false
-        val audio = sessions.audioFileOf(file.nameWithoutExtension)
+    private fun startRecorder(audio: File): Boolean = try {
         recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaRecorder(appContext)
         } else {
@@ -359,6 +393,7 @@ object ClassController {
             prepare()
             start()
         }
+        mediaRecorderActive = true
         Log.d(TAG, "grabación iniciada: ${audio.name}")
         true
     } catch (e: Exception) {
@@ -372,6 +407,7 @@ object ClassController {
     }
 
     private fun stopRecorder() {
+        mediaRecorderActive = false
         try {
             recorder?.stop()
         } catch (_: Exception) {

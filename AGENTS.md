@@ -214,6 +214,19 @@ líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
   silencio → sigue viva en el mismo motor, sin reversión, sin crash. (Detalle:
   con el fix, el engine en silencio no emite NO_MATCH cada 5-8 s como se esperaba —
   0 en el log — pero la sesión sobrevive, que es lo que importa.)
+- **Clase del 03/12 diagnosticada con la telemetría nueva** (los .log por sesión):
+  cabecera `motor=ondevice` pero la telemetría muestra el motor SHERPA reconociendo en
+  tiempo real (+234 chunks/30 s) desde ~30 s tras el arranque. CAUSA RAÍZ: los cambios
+  de motor a mitad de clase (manual por el usuario o reversión automática) NO
+  actualizaban `activeEngineId` ni la cabecera — el fichero decía ondevice mientras
+  corría Sherpa. La clase SÍ quedó capturada: 23 KB / 349 líneas (gramática de 批准,
+  地道…). También hubo un intento abortado a los 17 s (1903).
+- **FIX bookkeeping + traspaso (09/12)**: `restartWithEngine` ahora (a) actualiza
+  `activeEngineId`, (b) registra el cambio como línea `# motor-cambio=<id> HH:mm:ss`
+  en el .txt, (c) TRASPASA la grabación por SEGMENTOS: finaliza el segmento del motor
+  saliente y el entrante graba en `<id>.pN.m4a` (`audioSegmentsOf` / `Session.audioFiles`,
+  reproductor con chips "Parte N" en el detalle). Fix trivial: el log de inicio
+  imprimía el objeto StateFlow en vez del valor de grabando.
 - El usuario pidió trabajar en rama `develop` (main = v1 congelada); Fase 1 commiteada allí.
 - La app está instalada como debug; reinstalar con `-r` conserva datos.
 
