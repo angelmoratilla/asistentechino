@@ -39,8 +39,8 @@ data class Session(
     val lines: List<TranscriptLine>,
     /** Título opcional puesto a mano. */
     val title: String? = null,
-    /** Fichero de audio de la clase (m4a) si se grabó. */
-    val audioFile: File? = null,
+    /** Segmentos de audio de la clase en orden (puede haber varios si se cambió de motor). */
+    val audioFiles: List<File> = emptyList(),
 ) {
     val durationMs: Long get() = lines.lastOrNull()?.offsetMs ?: 0L
     val charCount: Int get() = lines.sumOf { it.text.length }

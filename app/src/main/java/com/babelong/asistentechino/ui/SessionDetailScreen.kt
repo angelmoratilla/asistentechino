@@ -5,7 +5,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.media.MediaPlayer
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,6 +30,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -137,9 +140,29 @@ fun SessionDetailScreen(
                     loaded.lines
                 }
                 Column(Modifier.fillMaxSize().padding(padding)) {
-                    loaded.audioFile?.let { audio ->
+                    if (loaded.audioFiles.isNotEmpty()) {
+                        var part by remember(loaded.id) { mutableIntStateOf(0) }
+                        if (loaded.audioFiles.size > 1) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                                    .horizontalScroll(rememberScrollState()),
+                            ) {
+                                loaded.audioFiles.forEachIndexed { index, _ ->
+                                    FilterChip(
+                                        selected = part == index,
+                                        onClick = { part = index },
+                                        label = {
+                                            Text(if (index == 0) "Parte 1" else "Parte ${index + 1}")
+                                        },
+                                    )
+                                }
+                            }
+                        }
                         AudioPlayerBar(
-                            file = audio,
+                            file = loaded.audioFiles[part],
                             seekToMs = seekToMs,
                             onSeekHandled = { seekToMs = null },
                         )
@@ -163,7 +186,7 @@ fun SessionDetailScreen(
                             autoScroll = false,
                             coloredPinyin = coloredPinyin,
                             modifier = Modifier.weight(1f),
-                            onLineClick = if (loaded.audioFile != null) {
+                            onLineClick = if (loaded.audioFiles.isNotEmpty()) {
                                 { line -> seekToMs = line.offsetMs }
                             } else {
                                 null
