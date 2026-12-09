@@ -84,7 +84,13 @@ object OnDeviceModelManager {
      * ISO antigua) — consultando con zh-CN el servicio no matchea y nunca
      * dispara la descarga (bug de integración descubierto en pruebas).
      */
-    private fun queryTag(languageTag: String): String = when (languageTag) {
+    /**
+     * Etiqueta que el servicio de Google usa para el modelo on-device. OJO:
+     * para el chino NO es zh-CN/zh-TW sino cmn-Hans-CN / cmn-Hant-TW — el
+     * reconocedor on-device NO hace el alias y da code=12 con zh-CN
+     * (descubierto en pruebas: modelo instalado y aún así code=12).
+     */
+    fun queryTag(languageTag: String): String = when (languageTag) {
         "zh-CN" -> "cmn-Hans-CN"
         "zh-TW" -> "cmn-Hant-TW"
         else -> languageTag

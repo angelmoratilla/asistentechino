@@ -248,7 +248,17 @@ líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
   → "✓ Modelo descargado". El modelo cmn-Hans-CN sirve las peticiones zh-CN (alias),
   así que «Google en el móvil» vuelve a estar disponible y REINSTALABLE en un minuto
   siempre que Google lo evicte. También instalado es-ES on-device (ya lo estaba).
-- **Problema raíz reportado (09/12)**: «Google en el móvil» falla en clase normal y la
+- **CADENA COMPLETA RESUELTA (09/12 noche) — matriz final en el Xiaomi 15 Ultra**:
+  (1) el on-device exige la etiqueta cmn-Hans-CN también al RECONOCER (mapeo aplicado
+  en buildIntent con OnDeviceModelManager.queryTag) — con zh-CN daba code=12 incluso
+  con el modelo instalado; (2) VERIFICADO con la voz del usuario: on-device SIN
+  grabación transcribe en vivo (我是学生 / 大家好我叫王改 / 我叫安凯 ✓);
+  (3) on-device CON grabación activa → code=11 ERROR_CLIENT en bucle (MIUI otra vez);
+  (4) Google online + grabación → starve → auto-degradación en 15 s (funciona, se
+  pierde solo la grabación). MATRIZ RECOMENDADA PARA CLASES: Sherpa = transcripción +
+  grabación SIEMPRE; Google online = transcripción (sacrifica grabación sola);
+  on-device = transcripción SIN grabación (y solo si Google no ha evictado el modelo —
+  si falla, botón Comprobar/descargar modelo).: «Google en el móvil» falla en clase normal y la
   app pasa sola al online (el usuario lo vivió de nuevo el 03/12). Hipótesis principal:
   CARRERA al arrancar — si el MediaRecorder de la grabación se hace con el micro antes
   que el reconocedor on-device, lo ahoga (patrón MIUI conocido); el 28/11 por la mañana
