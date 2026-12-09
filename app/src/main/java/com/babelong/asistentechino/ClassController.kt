@@ -112,6 +112,8 @@ object ClassController {
     private var segmentIndex = 1
     /** true si la grabación actual la lleva el MediaRecorder del controlador. */
     private var mediaRecorderActive = false
+    /** Límite de duración en minutos (0 = sin límite); se lee al arrancar la sesión. */
+    private var autoStopMinutes = 120
 
     fun init(context: Context) {
         if (::appContext.isInitialized) return
@@ -155,6 +157,7 @@ object ClassController {
         sessionFile = file
         currentLanguage = language
         currentMuteBeep = muteBeep
+        autoStopMinutes = AppGraph.settings.autoStopMinutes
         _lines.value = emptyList()
         _partial.value = ""
         _elapsedMs.value = 0L
@@ -370,8 +373,62 @@ object ClassController {
         timerJob = scope.launch {
             while (_isListening.value) {
                 delay(500)
-                _elapsedMs.value = System.currentTimeMillis() - startedAtMs
+                val elapsed = System.currentTimeMillis() - startedAtMs
+                _elapsedMs.value = elapsed
+                if (autoStopMinutes > 0 && elapsed >= autoStopMinutes * 60_000L) {
+                    autoStopPorLimite()
+                    break
+                }
             }
+        }
+    }
+
+    /**
+     * Límite de duración alcanzado: notificar y parar la sesión sola (queda
+     * guardada con su pie # fin=). La notificación sobrevive al servicio.
+     */
+    private fun autoStopPorLimite() {
+        debugLog("auto-parada: límite de $autoStopMinutes min alcanzado")
+        _notice.value = "He parado automáticamente tras ${autoStopMinutes / 60} h " +
+            "${autoStopMinutes % 60} min de clase. La sesión está guardada."
+        postStopNotification()
+        stop()
+        ClassService.stop(appContext)
+    }
+
+    /** Notificación "clase guardada" independiente del servicio en primer plano. */
+    private fun postStopNotification() {
+        try {
+            val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+                ?: return
+            // canal con sonido propio (el "clase" es silencioso, para la FGS)
+            manager.createNotificationChannel(
+                android.app.NotificationChannel(
+                    AVISO_CHANNEL,
+                    "Fin de clase",
+                    android.app.NotificationManager.IMPORTANCE_DEFAULT,
+                ),
+            )
+            val openApp = android.app.PendingIntent.getActivity(
+                appContext,
+                0,
+                android.content.Intent(appContext, MainActivity::class.java),
+                android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val minutos = autoStopMinutes
+            val notification = androidx.core.app.NotificationCompat.Builder(appContext, AVISO_CHANNEL)
+                .setSmallIcon(com.babelong.asistentechino.R.drawable.ic_stat_mic)
+                .setContentTitle("Clase guardada")
+                .setContentText(
+                    "Se paró automáticamente tras ${minutos / 60} h ${minutos % 60} min. " +
+                        "La transcripción está en el historial.",
+                )
+                .setContentIntent(openApp)
+                .setAutoCancel(true)
+                .build()
+            manager.notify(AVISO_NOTIFICATION_ID, notification)
+        } catch (e: Exception) {
+            Log.w(TAG, "no pude publicar la notificación de auto-parada: ${e.message}")
         }
     }
 
@@ -423,6 +480,9 @@ object ClassController {
         }
         recorder = null
     }
+
+    private const val AVISO_CHANNEL = "avisos"
+    private const val AVISO_NOTIFICATION_ID = 3
 
     /** Sin ningún callback del servicio durante esto = servicio sin micro. */
     private const val STARVATION_TIMEOUT_MS = 45_000L

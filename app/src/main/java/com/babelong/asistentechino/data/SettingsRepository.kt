@@ -34,6 +34,11 @@ class SettingsRepository(context: Context) {
         get() = prefs.getInt(KEY_CLEAN_AUDIO_DAYS, 30)
         set(value) = prefs.edit().putInt(KEY_CLEAN_AUDIO_DAYS, value).apply()
 
+    /** Parar automáticamente la clase tras N minutos (0 = nunca). Por defecto 2 h. */
+    var autoStopMinutes: Int
+        get() = prefs.getInt(KEY_AUTO_STOP_MIN, 120)
+        set(value) = prefs.edit().putInt(KEY_AUTO_STOP_MIN, value).apply()
+
     /** Tema: "dark" (por defecto) o "light". */
     var theme: String
         get() = prefs.getString(KEY_THEME, null) ?: "dark"
@@ -65,6 +70,7 @@ class SettingsRepository(context: Context) {
         const val KEY_MUTE_BEEP = "silenciar_pitido"
         const val KEY_RECORD_AUDIO = "grabar_audio"
         const val KEY_CLEAN_AUDIO_DAYS = "borrar_audio_dias"
+        const val KEY_AUTO_STOP_MIN = "auto_parada_min"
         const val KEY_THEME = "tema"
         const val KEY_ENGINE = "motor_voz"
         const val KEY_COLORED_PINYIN = "pinyin_color"

@@ -250,6 +250,7 @@ fun LiveScreen(
             onMuteBeep = viewModel::setMuteBeep,
             onRecordAudio = viewModel::setRecordAudio,
             onCleanAudioDays = viewModel::setCleanAudioDays,
+            onAutoStopMinutes = viewModel::setAutoStopMinutes,
             onEngineId = viewModel::setEngineId,
             onCheckModel = viewModel::checkOnDeviceModel,
             onColoredPinyin = viewModel::setColoredPinyin,
@@ -449,6 +450,7 @@ private fun SettingsSheet(
     onMuteBeep: (Boolean) -> Unit,
     onRecordAudio: (Boolean) -> Unit,
     onCleanAudioDays: (Int) -> Unit,
+    onAutoStopMinutes: (Int) -> Unit,
     onEngineId: (String) -> Unit,
     onCheckModel: () -> Unit,
     onColoredPinyin: (Boolean) -> Unit,
@@ -489,6 +491,29 @@ private fun SettingsSheet(
                 checked = ui.keepScreenOn,
                 onChange = onKeepScreenOn,
             )
+
+            Column {
+                Text("Parar automáticamente tras")
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                ) {
+                    val opciones = listOf(0 to "Nunca", 1 to "1 min", 60 to "60 min", 90 to "90 min", 120 to "120 min")
+                    opciones.forEach { (min, label) ->
+                        FilterChip(
+                            selected = ui.autoStopMinutes == min,
+                            onClick = { onAutoStopMinutes(min) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                Text(
+                    "Al llegar al límite, la clase se guarda sola y te aviso con una notificación.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.outline,
+                )
+            }
 
             SettingSwitch(
                 title = "Silenciar pitido",
