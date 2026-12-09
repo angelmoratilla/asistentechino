@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.babelong.asistentechino.data.SettingsRepository
 import com.babelong.asistentechino.data.TranscriptLine
 import com.babelong.asistentechino.speech.EngineState
+import com.babelong.asistentechino.speech.OnDeviceModelManager
 import com.babelong.asistentechino.speech.RecognitionConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -32,6 +33,9 @@ data class LiveUiState(
     val recognitionAvailable: Boolean = true,
     /** Si el motor "en el dispositivo" está disponible en este móvil (API 31+ y modelo). */
     val onDeviceAvailable: Boolean = false,
+    /** Estado de la comprobación/descarga del modelo on-device de Google. */
+    val modelChecking: Boolean = false,
+    val modelStatus: String? = null,
     /** Si la app está exenta de la optimización de batería (importante en MIUI). */
     val batteryIgnored: Boolean = true,
     // Espejo de los ajustes, para que la UI reaccione en vivo:
@@ -216,6 +220,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setCleanAudioDays(days: Int) {
         settings.cleanAudioDays = days
         _ui.update { it.copy(cleanAudioDays = days) }
+    }
+
+    /**
+     * Consulta el soporte on-device para el idioma actual y PROVOCA la descarga
+     * del modelo de Google si estaba pendiente (para recuperar «Google en el
+     * móvil» cuando Google ha eliminado el modelo).
+     */
+    fun checkOnDeviceModel() {
+        if (_ui.value.modelChecking) return
+        if (_ui.value.isListening) {
+            _ui.update { it.copy(modelStatus = "Para la escucha antes de comprobar el modelo.") }
+            return
+        }
+        _ui.update { it.copy(modelChecking = true, modelStatus = null) }
+        OnDeviceModelManager.checkSupport(getApplication(), _ui.value.language) { msg ->
+            _ui.update { it.copy(modelStatus = msg) }
+            // Si no está instalado pero el servicio lo soporta → disparar la descarga.
+            if (msg.startsWith("⬇")) {
+                OnDeviceModelManager.triggerDownload(getApplication(), _ui.value.language) { estado ->
+                    _ui.update { it.copy(modelStatus = estado) }
+                }
+            }
+        }
     }
 
     fun setEngineId(id: String) {

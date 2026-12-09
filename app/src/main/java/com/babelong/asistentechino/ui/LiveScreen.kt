@@ -42,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -250,6 +251,7 @@ fun LiveScreen(
             onRecordAudio = viewModel::setRecordAudio,
             onCleanAudioDays = viewModel::setCleanAudioDays,
             onEngineId = viewModel::setEngineId,
+            onCheckModel = viewModel::checkOnDeviceModel,
             onColoredPinyin = viewModel::setColoredPinyin,
             onTheme = viewModel::setTheme,
             onLanguage = viewModel::setLanguage,
@@ -448,6 +450,7 @@ private fun SettingsSheet(
     onRecordAudio: (Boolean) -> Unit,
     onCleanAudioDays: (Int) -> Unit,
     onEngineId: (String) -> Unit,
+    onCheckModel: () -> Unit,
     onColoredPinyin: (Boolean) -> Unit,
     onTheme: (String) -> Unit,
     onLanguage: (String) -> Unit,
@@ -568,6 +571,28 @@ private fun SettingsSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.outline,
                 )
+            }
+
+            Column {
+                OutlinedButton(
+                    onClick = onCheckModel,
+                    enabled = !ui.modelChecking,
+                ) {
+                    Text(
+                        when {
+                            ui.modelChecking -> "Comprobando modelo…"
+                            ui.modelStatus?.startsWith("⬇ Descargando") == true -> "Descargando…"
+                            else -> "Comprobar/descargar modelo"
+                        },
+                    )
+                }
+                ui.modelStatus?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                }
             }
 
             SettingSwitch(
