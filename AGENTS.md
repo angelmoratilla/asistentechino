@@ -227,6 +227,17 @@ líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
   saliente y el entrante graba en `<id>.pN.m4a` (`audioSegmentsOf` / `Session.audioFiles`,
   reproductor con chips "Parte N" en el detalle). Fix trivial: el log de inicio
   imprimía el objeto StateFlow en vez del valor de grabando.
+- **Problema raíz reportado (09/12)**: «Google en el móvil» falla en clase normal y la
+  app pasa sola al online (el usuario lo vivió de nuevo el 03/12). Hipótesis principal:
+  CARRERA al arrancar — si el MediaRecorder de la grabación se hace con el micro antes
+  que el reconocedor on-device, lo ahoga (patrón MIUI conocido); el 28/11 por la mañana
+  ganó el reconocedor (funcionó 89 min), el 03/12 por la tarde perdió. Con el fix de
+  NO_MATCH + inanición a 15 s, la app ahora suelta la grabación y reintenta on-device
+  antes de rendirse — pero faltaba VISIBILIDAD de los errores del motor Google.
+- **Telemetría de motores Google añadida (09/12)**: `DiagnosableEngine.diagLine` —
+  GoogleSpeechEngine publica errores=$errCount últimoError=$code ready=$readyCount
+  haceMs=$ago en la línea de diagnóstico del .log de sesión (OfflineSpeechEngine ya
+  tenía la suya). La próxima clase dará el diagnóstico exacto de por qué falla.
 - El usuario pidió trabajar en rama `develop` (main = v1 congelada); Fase 1 commiteada allí.
 - La app está instalada como debug; reinstalar con `-r` conserva datos.
 

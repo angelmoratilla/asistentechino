@@ -55,3 +55,11 @@ interface SpeechEngine {
     /** Deja de escuchar y libera el micrófono. Idempotente. */
     fun stop()
 }
+
+/**
+ * Los motores que implementan esta interfaz exponen una línea de diagnóstico
+ * (errores, señales de vida…) para el registro por sesión de ClassController.
+ */
+interface DiagnosableEngine {
+    val diagLine: StateFlow<String>
+}
