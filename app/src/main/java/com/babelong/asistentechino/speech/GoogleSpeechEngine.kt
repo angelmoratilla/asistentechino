@@ -273,7 +273,15 @@ class GoogleSpeechEngine(
     private fun buildIntent(): Intent =
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, config.languageTag)
+            // En modo on-device, el servicio NO acepta el alias zh-CN: exige su
+            // etiqueta propia (cmn-Hans-CN / cmn-Hant-TW) — con zh-CN da code=12
+            // aunque el modelo esté descargado (bug de integración de Google).
+            val language = if (onDevice) {
+                OnDeviceModelManager.queryTag(config.languageTag)
+            } else {
+                config.languageTag
+            }
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
