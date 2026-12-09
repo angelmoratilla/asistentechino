@@ -235,8 +235,19 @@ líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
   (Google lo elimina/evicta bajo presión de almacenamiento o actualizaciones — no hay
   API estable para retenerlo). CONCLUSIÓN PRÁCTICA: para clases, motores fiables son
   **Sherpa (offline, siempre presente)** o **Google en línea** (si la red acompaña);
-  on-device es una lotería para zh-CN. Mejora futura posible: checkRecognitionSupport
-  (API 33+) para detectar/descargar el modelo de Google antes de clase.
+  on-device es una lotería para zh-CN — HASTA HOY.
+- **FIX raíz implementado (09/12): botón «Comprobar/descargar modelo» en Ajustes**.
+  Descubrimientos de la implementación: (a) checkRecognitionSupport (API 33+) solo
+  INFORMA — NO descarga; (b) la descarga exige triggerModelDownload (API 34+, solo
+  "Descargar" con listener ModelDownloadListener onScheduled/onProgress/onSuccess);
+  (c) ¡LA ETIQUETA DEL MODELO CHINO NO ES zh-CN SINO cmn-Hans-CN / cmn-Hant-TW! —
+  consultando con zh-CN el servicio no matchea nunca (lo reveló el log del servicio:
+  "ModelManager has support for: [... cmn-Hans-CN_v3056 ...]"). Mapeo en
+  OnDeviceModelManager.queryTag(). VERIFICADO EN EL MÓVIL: botón → diálogo de Google
+  "Descargar actualización en 普通话 (中国大陆) 52,97 MB" → confirmado → descarga en 42 s
+  → "✓ Modelo descargado". El modelo cmn-Hans-CN sirve las peticiones zh-CN (alias),
+  así que «Google en el móvil» vuelve a estar disponible y REINSTALABLE en un minuto
+  siempre que Google lo evicte. También instalado es-ES on-device (ya lo estaba).
 - **Problema raíz reportado (09/12)**: «Google en el móvil» falla en clase normal y la
   app pasa sola al online (el usuario lo vivió de nuevo el 03/12). Hipótesis principal:
   CARRERA al arrancar — si el MediaRecorder de la grabación se hace con el micro antes
