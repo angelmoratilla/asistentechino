@@ -23,9 +23,11 @@ España). UI en español. Todo gratis, sin API keys.
   Angel Moratilla `<angelmoratilla@gmail.com>`). Si git rechaza un push, preguntar al
   usuario: el cambio de clave SSH se hace con un procedimiento SUYO que NO se documenta
   en este fichero ni en ningún otro del repo (petición explícita del usuario; se coló
-  una vez en `cd9f7e9` y hubo que quitarla — que no se repita).
+  una vez a finales de noviembre y hubo que reescribir el historial — que no se repita).
   `.zcode/` está excluido en `.gitignore` (planes internos de la herramienta).
-  El modelo offline transducer (153 MB) NO está en el repo: `scripts/descargar_modelo.sh`.
+  Fuera del repo por tamaño, cada uno con su script: el AAR de sherpa-onnx (48 MB,
+  `scripts/descargar_sherpa.sh`) y el modelo transducer (160 MB,
+  `scripts/descargar_modelo.sh`).
 
 - Proyecto: `/home/angel/almacen/trabajo/ZAI/asistenteChino` (`almacen` es symlink a `/media/almacen`).
 - **JDK 17**: `~/tools/jdk17` (Temurin, descargado a mano; el Java del sistema es 11 y NO sirve).
@@ -38,9 +40,10 @@ España). UI en español. Todo gratis, sin API keys.
 ### Comandos
 
 ```bash
-# ANTES de compilar la APK con el motor offline: el modelo transducer de junio
-# (160 MB) NO está en el repo (GitHub limita a 100 MB). Descargarlo una vez:
-./scripts/descargar_modelo.sh
+# ANTES de compilar la APK (primera vez o clon nuevo) hay que descargar lo que NO
+# viaja en el repo por tamaño. Sin el AAR el build se detiene con un aviso.
+./scripts/descargar_sherpa.sh    # AAR de sherpa-onnx 1.13.8 (48 MB) → app/libs/
+./scripts/descargar_modelo.sh    # modelo transducer de junio (160 MB) → assets/model/
 
 # compilar + tests (SIEMPRE con JAVA_HOME; si filtras la salida con grep/pipe,
 # verifica tú el exit code — ya nos ha pasado instalar una APK vieja por esto)
@@ -82,6 +85,15 @@ ffplay -nodisp -autoexit -loglevel quiet /tmp/frase.mp3   # el móvil escucha po
   NO con `value=`: grepear `value=` da falsos negativos. Además `apply()` es asíncrono:
   espera o haz force-stop antes de leer el fichero.
 - Para tocar switches/chips del sheet: buscar por texto/content-desc en el dump.
+- **El dump de uiautomator da textos VIEJOS en etiquetas que cambian rápido** (el reloj
+  del reproductor se leyó «00:00» durante segundos mientras sonaba). Para estado vivo,
+  fiarse de `logcat -s SessionDetail SpeechEngine ClassController`, no del dump.
+- Buscar un botón por subcadena engaña: «Borrar» también casa con el título del diálogo
+  «¿Borrar esta clase?». Para botones, comparar el texto EXACTO.
+- HyperOS IGNORA `cmd media_session volume --set 0` (se queda en 7). Para probar el
+  reproductor sin emitir sonido: generar un m4a SILENCIOSO en el PC
+  (`ffmpeg -f lavfi -i anullsrc=r=48000:cl=mono -t 48 -c:a aac -b:a 32k silencio.m4a`)
+  y usarlo como audio de una sesión de prueba (ver el patrón de la sesión 2099).
 
 ## Arquitectura
 
@@ -95,10 +107,14 @@ app/src/main/java/com/babelong/asistentechino/
 ├── MainViewModel.kt           # Capa fina sobre ClassController; ajustes; reversión de idioma/motor
 ├── AppGraph.kt                # Contenedor mínimo (sessions, settings) + init de ClassController
 ├── speech/
-│   ├── SpeechEngine.kt        # Interfaz + EngineState/FinalSegment/RecognitionConfig
+│   ├── SpeechEngine.kt        # Interfaz + EngineState/FinalSegment(+uncertain)/RecognitionConfig;
+│   │                          #   lastCallbackMs() = señal de vida del motor
 │   ├── GoogleSpeechEngine.kt  # SpeechRecognizer con reinicio continuo, watchdog, mute, backoff.
 │   │                          #   Flag onDevice=true → createOnDeviceSpeechRecognizer (API 31+)
-│   └── SpeechEngineFactory.kt # Enum de motores + prefValue ("online"/"ondevice"); v2 añade Vosk/cloud
+│   ├── OfflineSpeechEngine.kt # Sherpa: dueño único del micro, cola PCM + hilo "sherpa-decode"
+│   ├── PcmAudioCapture.kt     # AudioRecord 16 kHz + MediaCodec AAC → m4a
+│   ├── OnDeviceModelManager.kt# Comprobar/descargar modelo on-device de Google; queryTag zh-CN→cmn-Hans-CN
+│   └── SpeechEngineFactory.kt # Enum de motores: online / ondevice / offline
 ├── pinyin/PinyinConverter.kt  # pinyin4j con tonos + fixThirdTone + toneOf() para colores
 ├── data/
 │   ├── Session.kt             # TranscriptLine (mm:ss) + Session (+título, +audioFile)
@@ -116,8 +132,13 @@ app/src/main/java/com/babelong/asistentechino/
 ```
 
 **Formato de sesión** (`Android/data/com.babelong.asistentechino/files/clases/`):
-`.txt` con cabecera `# AsistenteChino v1` / `# inicio=` / `# idioma=` / `# titulo=`,
-líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
+`.txt` con cabecera `# AsistenteChino v1` / `# inicio=` / `# idioma=` / `# titulo=` /
+`# motor=`, líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
+Marcadores por delante del texto, en este orden: `★` (importante), `≈` (DUDOSA: el
+reconocedor la enseñó como parcial pero no la confirmó). A mitad de clase pueden
+aparecer `# motor-cambio=<id> HH:mm:ss` y, por cada segmento de audio nuevo
+(`<id>.pN.m4a`), `# audio=<n> <mm:ss>` con el minuto de la clase en que arranca — el
+reproductor lo usa para saltar a una línea de esa parte.
 
 ## ⚠️ Trampas descubiertas en el móvil real (no "optimizaciones": son el conocimiento)
 
@@ -138,10 +159,12 @@ líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
    AHOGA al reconocedor de Google recién reiniciado (le llega silencio; ni errores ni
    parciales). → **Monitor de inanición**: >45 s (sondeo cada 15 s) sin parcial no vacío
    ni frase final ⇒ soltar la grabación, recrear el reconocedor y avisar (la transcripción
-   es prioritaria). OJO: NO_MATCH y onReadyForSpeech NO cuentan como actividad, así que
-   con el reconocedor SANO en silencio también dispara (falsos positivos vistos el
-   10/12 — corrección propuesta, pendiente de decisión del usuario). La convivencia real
-   llegó con el motor offline (un solo dueño del micro).
+   es prioritaria). Regla fina desde el 13/12: con NUESTRA grabación puesta se aplica
+   tal cual (ahogado puede seguir «respondiendo»); sin grabación solo si además lleva
+   45 s sin responder NADA (`SpeechEngine.lastCallbackMs()`). Antes cualquier pausa de
+   45 s contaba como inanición: con el reconocedor SANO en silencio lo reiniciábamos sin
+   necesidad (visto en la clase del 10/12). La convivencia real llegó con el motor
+   offline (un solo dueño del micro).
 6. **Watchdog de vida**: sin `onReadyForSpeech` en 12 s ⇒ recrear. Un servicio de voz
    colgado se ve como "escucha sin resultados jamás". El proceso que hostea el
    RecognitionService es **com.google.android.tts** (Speech Services); `adb shell am
@@ -167,7 +190,8 @@ líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
   de punta a punta: botón ★ (marca última frase) + estrella por línea + filtro «solo ⭐»
   en el detalle + export con prefijo ★; persistido como prefijo `★` en el .txt
   (`00:13\t★大家好…`), toggle idempotente, cabecera/pie intactos.
-- Tests: 21 unitarios en verde (incluida regresión de precisión ms en applyImportantMark).
+- Tests: 25 unitarios en verde (incluida regresión de precisión ms en applyImportantMark;
+  los 6 últimos, del 13/12: marcador ≈ y arranque de cada parte de audio).
 - **Fase 1 spike VERIFICADO en el móvil** (rama develop): motor offline sherpa-onnx
   v1.13.8 + modelo zipformer2-CTC-zh int8 (21 MB en assets) — parciales en vivo, frase
   final autoguardada, y grabación m4a simultánea en el mismo MIUI que ayer era imposible.
@@ -293,9 +317,8 @@ líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
   el 09/12 era una «actualización»; sin grabación no se puede dirimir. ⭐ = 0 por tercera
   clase consecutiva. Ajustes del móvil tras la clase: motor=ondevice, grabar_audio=false,
   auto-parada 120.
-  **Dos defectos encontrados en esta clase (propuestos al usuario el 13/12, SIN
-  implementar — pedir decisión antes de tocar código)**:
-  (a) *Parcial descartado en NO_MATCH*: `onError(NO_MATCH)` solo reinicia la escucha; el
+  **Dos defectos encontrados en esta clase (ARREGLADOS el 13/12, ver entrada siguiente)**:
+  (a) *Parcial descartado en NO_MATCH*: `onError(NO_MATCH)` solo reiniciaba la escucha; el
   parcial que estaba en pantalla no se guarda nunca (y se queda pegado hasta el
   siguiente). De 69 parciales muestreados por el .log, 19 no están en el .txt (entre 3 y
   19 serían descartados; p. ej. `我们不读了跟夏洛特不同另一个孩子卢卡他选` → luego solo se
@@ -304,11 +327,39 @@ líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
   (b) *Falsos positivos del monitor de inanición*: `lastEngineActivityMs` solo la
   refrescan parciales no vacíos, finales y TRANSICIONES a Listening (repetir `Listening`
   no emite: el StateFlow no cambia) — NO_MATCH y onReady no cuentan. Con el reconocedor
-  SANO en silencio dispara a los 45-60 s: `stop()+start()` hacia las ~20:03 y ~20:05
+  SANO en silencio disparaba a los 45-60 s: `stop()+start()` hacia las ~20:03 y ~20:05
   (reinicios → 0 en el .log; sin traza propia, solo Log.w). Inocuo sin grabación; con
   grabación + motor Google mataría la grabación con un aviso falso.
   Homófonos del on-device tan malos como los de Sherpa: 何尝 14 aciertos vs 13 variantes
   (合唱/核桃/核糖/和常/合常/河长/和糖/荷塘/核长), 反问 3 vs 5, 出息 1 vs 5, 应试教育 0.
+- **13/12 — «hazlo todo, incluido los force-push» (petición del usuario tras el informe
+  de la clase)**. Hecho; VERIFICADO en el móvil todo lo que no necesita sonido:
+  (a) *Frases dudosas*: `FinalSegment.uncertain` → `TranscriptLine.uncertain` → prefijo
+      `≈` en el .txt (tras el ★). `GoogleSpeechEngine.flushPendingPartial()` entrega el
+      parcial como dudosa cuando un turno termina sin frase final (cualquier `onError`
+      del reconocedor actual, recreación, `failFatal`) y limpia el parcial (hasta se
+      quedaba pegado en pantalla). `ClassController.flushPendingPartial()` hace lo mismo,
+      y EN SÍNCRONO antes de parar el motor, al parar la sesión, cambiar de motor o en el
+      reinicio por inanición. UI: «≈ dudosa» junto a la hora y texto al 75 %; export
+      con `≈`. VERIFICADO: parse/★/export (6 tests) y renderizado en el detalle con una
+      sesión sintética. **PENDIENTE la prueba en vivo** (parcial → NO_MATCH → línea ≈
+      guardada): exige sonido y pasar por el protocolo de aviso al usuario.
+  (b) *Inanición*: regla fina (ver trampa 5) + traza `inanición: …` en el .log.
+      Verificado por lectura de código; solo es reproducible en una sesión real.
+  (c) *Salto a línea con audio en varias partes*: `# audio=<n> <mm:ss>` al abrir
+      segmento; `Session.audioStartMs` (en sesiones antiguas, la hora del
+      `# motor-cambio`); el toque elige la parte y el segundo dentro de ella; el
+      reproductor va con `key(file)` (el anterior se libera y el salto espera a que el
+      nuevo esté preparado). VERIFICADO en el móvil con trazas: 00:45 → parte 2, salto
+      a 5 s, reloj 5,0→18,4 s; 00:20 → parte 1, salto a 20 s; fin a los 48 s.
+  (d) *AAR de sherpa-onnx fuera del repo* (`scripts/descargar_sherpa.sh` con huella
+      SHA-256; el build avisa si falta) y (e) *historial de develop REESCRITO* con
+      git-filter-repo: fuera las notas de clave (11 commits) y los binarios muertos (el
+      AAR y el modelo CTC de abril) — el repo pasa de ~70 MB a 322 KB. Los hashes de
+      develop cambiaron desde el 28/11 (main intacto: 7aaec98). GitHub sigue sirviendo
+      los commits antiguos por hash hasta que él los purgue: hace falta un ticket a
+      GitHub Support (el repo es PÚBLICO). Respaldo local previo a la reescritura:
+      `../asistenteChino-respaldo-2026-12-13.bundle` (borrar cuando el usuario dé el OK).
 - La app está instalada como debug; reinstalar con `-r` conserva datos.
 
 ## Hoja de ruta acordada
@@ -317,9 +368,10 @@ líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
   decidir el flujo del ajuste de grabación)**: motor offline propio — la app dueña del
   `AudioRecord` alimenta reconocedor + grabación + análisis. Desbloquea:
   grabación+transcripción sin conflicto, sin pitidos, sin conexión.
-- **Propuestas pendientes de decisión del usuario (13/12, tras la clase del 10/12)**:
-  guardar el parcial al llegar NO_MATCH (marcado como dudoso); contar NO_MATCH/onReady
-  como vida en el monitor de inanición; corrección de homófonos (何尝→合唱…) por contexto.
+- **Pendiente tras el 13/12**: (1) prueba EN VIVO del guardado de frases dudosas
+  (necesita sonido: avisar al usuario y esperar su «puedes»); (2) corrección de
+  homófonos (何尝→合唱…) por contexto, pendiente de decisión; (3) el usuario tiene que
+  abrir el ticket a GitHub Support para purgar del servidor los commits antiguos.
 - **Fase 2**: diccionario al toque (CC-CEDICT, +4-10 MB APK) con vocabulario guardado;
   diarización profesor/alumnos (sherpa speaker embedding, +25-30 MB); export Anki.
 - **Fase 3**: "pulir con IA" post-clase (puntuación, homófonos, traducción vía LLM con API
