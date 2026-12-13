@@ -73,6 +73,20 @@ ffplay -nodisp -autoexit -loglevel quiet /tmp/frase.mp3   # el móvil escucha po
 # logs del motor: adb logcat -s SpeechEngine ClassController
 ```
 
+Recetas que han funcionado (13/12, motor «Google en el móvil», sin grabación):
+
+- **Silencio sano**: en una habitación tranquila el reconocedor responde
+  `onError code=7` (NO_MATCH) cada ~5 s y enseguida `onReadyForSpeech` — es la firma
+  de «vivo y en silencio», ~3 reinicios por cada 30 s.
+- **Parar con una frase a medias**: frase TTS de 15 s, `sleep 6.5` tras lanzar
+  `ffplay` y tocar «Parar y guardar» → hay parcial en pantalla.
+- **Provocar el caso parcial → NO_MATCH** (el de la clase del 10/12): la misma frase
+  china con `ffplay … -volume 8` (bajita) → parcial `然后` y a los 4 s `code=7`.
+- El TTS en español lo transcribe como inglés (`all in one more time`): no sirve
+  para ese caso, el ruido rosa tampoco.
+- Botón Empezar/Parar: en el volcado figura en (575,953) y ocupa el mismo hueco en
+  los dos estados, aunque el texto del dump sea viejo (ver lecciones de abajo).
+
 ### Automatización de UI en el móvil (lecciones aprendidas)
 
 - **NUNCA reutilices coordenadas de toques antiguas**: el layout cambia con el estado.
@@ -86,8 +100,11 @@ ffplay -nodisp -autoexit -loglevel quiet /tmp/frase.mp3   # el móvil escucha po
   espera o haz force-stop antes de leer el fichero.
 - Para tocar switches/chips del sheet: buscar por texto/content-desc en el dump.
 - **El dump de uiautomator da textos VIEJOS en etiquetas que cambian rápido** (el reloj
-  del reproductor se leyó «00:00» durante segundos mientras sonaba). Para estado vivo,
-  fiarse de `logcat -s SessionDetail SpeechEngine ClassController`, no del dump.
+  del reproductor se leyó «00:00» durante segundos mientras sonaba) y también tras
+  cambiar de estado la pantalla en vivo (seguía diciendo «Empezar a escuchar» y
+  «En pausa» con la sesión escuchando). Para estado vivo, fiarse de
+  `logcat -s SessionDetail SpeechEngine ClassController`; para ver la pantalla,
+  `adb exec-out screencap -p > x.png` y mirar la imagen.
 - Buscar un botón por subcadena engaña: «Borrar» también casa con el título del diálogo
   «¿Borrar esta clase?». Para botones, comparar el texto EXACTO.
 - HyperOS IGNORA `cmd media_session volume --set 0` (se queda en 7). Para probar el
@@ -342,10 +359,15 @@ reproductor lo usa para saltar a una línea de esa parte.
       y EN SÍNCRONO antes de parar el motor, al parar la sesión, cambiar de motor o en el
       reinicio por inanición. UI: «≈ dudosa» junto a la hora y texto al 75 %; export
       con `≈`. VERIFICADO: parse/★/export (6 tests) y renderizado en el detalle con una
-      sesión sintética. **PENDIENTE la prueba en vivo** (parcial → NO_MATCH → línea ≈
-      guardada): exige sonido y pasar por el protocolo de aviso al usuario.
+      sesión sintética. **VERIFICADO EN VIVO (13/12, con permiso del usuario)**:
+      (i) frase china cortada a los 6,5 s → `00:53 ≈我们今天要学习一个很重要的鱼法点`
+      + traza «guardado como dudoso al parar»; (ii) el caso exacto de la clase:
+      chino a volumen bajo → parcial `然后` → `onError code=7` → «parcial sin
+      confirmar, guardado como dudoso» → `00:33 ≈然后` en el .txt; (iii) en el
+      detalle, «≈ dudosa» junto a la hora y texto atenuado, con pinyin coloreado.
   (b) *Inanición*: regla fina (ver trampa 5) + traza `inanición: …` en el .log.
-      Verificado por lectura de código; solo es reproducible en una sesión real.
+      VERIFICADO EN VIVO: 72 s seguidos sin texto (solo NO_MATCH cada ~5 s) →
+      `reinicios` 3→8→13→16 sin resetearse a 0 y ninguna línea de inanición.
   (c) *Salto a línea con audio en varias partes*: `# audio=<n> <mm:ss>` al abrir
       segmento; `Session.audioStartMs` (en sesiones antiguas, la hora del
       `# motor-cambio`); el toque elige la parte y el segundo dentro de ella; el
@@ -368,10 +390,9 @@ reproductor lo usa para saltar a una línea de esa parte.
   decidir el flujo del ajuste de grabación)**: motor offline propio — la app dueña del
   `AudioRecord` alimenta reconocedor + grabación + análisis. Desbloquea:
   grabación+transcripción sin conflicto, sin pitidos, sin conexión.
-- **Pendiente tras el 13/12**: (1) prueba EN VIVO del guardado de frases dudosas
-  (necesita sonido: avisar al usuario y esperar su «puedes»); (2) corrección de
-  homófonos (何尝→合唱…) por contexto, pendiente de decisión; (3) el usuario tiene que
-  abrir el ticket a GitHub Support para purgar del servidor los commits antiguos.
+- **Pendiente tras el 13/12**: (1) corrección de homófonos (何尝→合唱…) por contexto,
+  pendiente de decisión; (2) el usuario tiene que abrir el ticket a GitHub Support
+  para purgar del servidor los commits antiguos.
 - **Fase 2**: diccionario al toque (CC-CEDICT, +4-10 MB APK) con vocabulario guardado;
   diarización profesor/alumnos (sherpa speaker embedding, +25-30 MB); export Anki.
 - **Fase 3**: "pulir con IA" post-clase (puntuación, homófonos, traducción vía LLM con API
