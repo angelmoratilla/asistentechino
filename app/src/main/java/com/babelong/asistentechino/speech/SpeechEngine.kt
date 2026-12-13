@@ -12,8 +12,18 @@ sealed interface EngineState {
     data class Error(val code: Int, val message: String) : EngineState
 }
 
-/** Un fragmento de transcripción ya confirmado, con su instante (reloj del sistema). */
-data class FinalSegment(val text: String, val timestampMs: Long)
+/**
+ * Un fragmento de transcripción, con su instante (reloj del sistema).
+ *
+ * [uncertain] = frase DUDOSA: el reconocedor la enseñó como parcial pero el
+ * turno terminó sin confirmarla (p. ej. «sin coincidencia»). Se entrega igual
+ * para no perder texto que el usuario ya leyó en pantalla; se guarda marcada.
+ */
+data class FinalSegment(
+    val text: String,
+    val timestampMs: Long,
+    val uncertain: Boolean = false,
+)
 
 /** Parámetros de una sesión de reconocimiento. */
 data class RecognitionConfig(
@@ -54,6 +64,15 @@ interface SpeechEngine {
 
     /** Deja de escuchar y libera el micrófono. Idempotente. */
     fun stop()
+
+    /**
+     * Instante (reloj del sistema) del último callback del reconocedor, sea
+     * cual sea (listo para escuchar, error, parcial, final). Es la señal de
+     * VIDA del motor: uno SANO responde siempre, también en silencio; uno
+     * ahogado no responde nada. Por defecto "ahora mismo": los motores que no
+     * lo implementan nunca se dan por muertos.
+     */
+    fun lastCallbackMs(): Long = System.currentTimeMillis()
 }
 
 /**

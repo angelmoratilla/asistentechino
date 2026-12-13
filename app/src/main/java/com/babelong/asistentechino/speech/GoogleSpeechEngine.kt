@@ -80,6 +80,9 @@ class GoogleSpeechEngine(
     private var isRunning = false
     private var consecutiveFailures = 0
 
+    /** Instante del último callback del servicio (ver [lastCallbackMs]). */
+    private var lastCallbackAtMs = 0L
+
     /**
      * Generación del reconocedor activo. Cada createAndStart() la incrementa y
      * el listener asociado ignora cualquier callback de generaciones antiguas:
@@ -118,7 +121,17 @@ class GoogleSpeechEngine(
     }
 
     private fun makeListener(gen: Int): RecognitionListener = object : RecognitionListener {
+        /**
+         * Cualquier callback (menos el nivel de audio) prueba que el servicio
+         * vive. OJO: onRmsChanged NO cuenta — un servicio ahogado puede seguir
+         * midiendo el silencio que le llega y enmascarar la inanición.
+         */
+        fun alive() {
+            lastCallbackAtMs = System.currentTimeMillis()
+        }
+
         override fun onReadyForSpeech(params: Bundle?) {
+            alive()
             if (gen != generation || !isRunning) return
             handler.removeCallbacks(watchdogRunnable)
             consecutiveFailures = 0
@@ -129,20 +142,29 @@ class GoogleSpeechEngine(
             Log.d(TAG, "onReadyForSpeech gen=$gen")
         }
 
-        override fun onBeginningOfSpeech() {}
+        override fun onBeginningOfSpeech() {
+            alive()
+        }
 
         override fun onRmsChanged(rmsdB: Float) {}
 
-        override fun onBufferReceived(buffer: ByteArray?) {}
+        override fun onBufferReceived(buffer: ByteArray?) {
+            alive()
+        }
 
-        override fun onEndOfSpeech() {}
+        override fun onEndOfSpeech() {
+            alive()
+        }
 
         override fun onError(error: Int) {
+            alive()
             Log.d(TAG, "onError code=$error running=$isRunning gen=$gen")
             errCount += 1
             lastErrCode = error
             updateDiagLine()
             if (gen != generation || !isRunning) return
+            // El turno termina sin frase final: lo que esté en pantalla no se pierde.
+            flushPendingPartial()
             // Sin permiso no hay nada que reintentar: error fatal.
             if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                 failFatal(error, "Falta el permiso de micrófono. Concédelo en Ajustes y vuelve a intentarlo.")
@@ -180,6 +202,7 @@ class GoogleSpeechEngine(
         }
 
         override fun onResults(results: Bundle?) {
+            alive()
             val text = results
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ?.firstOrNull().orEmpty().trim()
@@ -193,6 +216,7 @@ class GoogleSpeechEngine(
         }
 
         override fun onPartialResults(partialResults: Bundle?) {
+            alive()
             if (gen != generation || !isRunning) return
             val text = partialResults
                 ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -205,7 +229,25 @@ class GoogleSpeechEngine(
             Log.d(TAG, "onPartial len=${text.length} '${text.take(30)}'")
         }
 
-        override fun onEvent(eventType: Int, params: Bundle?) {}
+        override fun onEvent(eventType: Int, params: Bundle?) {
+            alive()
+        }
+    }
+
+    /**
+     * El turno de escucha termina SIN frase final (error, watchdog, recreación)
+     * pero con texto en pantalla: ese parcial no se tira. En la clase del
+     * 10/12 se perdieron así frases enteras que el usuario ya había leído
+     * (p. ej. 我们不读了跟夏洛特不同… → «sin coincidencia» → nada en el fichero).
+     * Se entrega como frase DUDOSA y se limpia el parcial, que hasta se quedaba
+     * pegado en pantalla hasta la siguiente hipótesis.
+     */
+    private fun flushPendingPartial() {
+        val text = _partial.value
+        if (text.isEmpty()) return
+        _finals.tryEmit(FinalSegment(text, System.currentTimeMillis(), uncertain = true))
+        _partial.value = ""
+        Log.d(TAG, "parcial sin confirmar, guardado como dudoso: '$text'")
     }
 
     override fun start(config: RecognitionConfig) {
@@ -230,10 +272,13 @@ class GoogleSpeechEngine(
         isRunning = true
         consecutiveFailures = 0
         _restartCount.value = 0
+        lastCallbackAtMs = System.currentTimeMillis()
         _state.value = EngineState.Idle
         muteForChimes()
         createAndStart()
     }
+
+    override fun lastCallbackMs(): Long = lastCallbackAtMs
 
     override fun stop() {
         if (!isRunning && recognizer == null) return
@@ -249,7 +294,12 @@ class GoogleSpeechEngine(
     private fun createAndStart() {
         if (!isRunning) return
         try {
-            recognizer?.destroy()
+            recognizer?.let { old ->
+                // Se abandona el reconocedor (error de servidor, watchdog): el
+                // turno en curso ya no va a dar frase final.
+                flushPendingPartial()
+                old.destroy()
+            }
             val gen = ++generation
             val sr = if (onDevice && Build.VERSION.SDK_INT >= 31) {
                 SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
@@ -324,7 +374,9 @@ class GoogleSpeechEngine(
         restoreVolume()
         recognizer?.destroy()
         recognizer = null
-        _partial.value = ""
+        // Antes de apagar el motor y de que el controlador reaccione al error:
+        // lo que esté en pantalla se guarda.
+        flushPendingPartial()
         _state.value = EngineState.Error(code, message)
     }
 

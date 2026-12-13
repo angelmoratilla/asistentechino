@@ -2,6 +2,7 @@ package com.babelong.asistentechino.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -130,19 +131,35 @@ fun LineItem(
             }
         }
         Column(Modifier.weight(1f)) {
-            Text(
-                text = line.clockLabel(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline,
-            )
+            // El reloj, y si la línea es dudosa una marca al lado: se lee igual,
+            // pero se sabe que el reconocedor no llegó a confirmarla.
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = line.clockLabel(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.outline,
+                )
+                if (line.uncertain) {
+                    Text(
+                        text = "${TranscriptLine.UNCERTAIN_MARKER} dudosa",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                    )
+                }
+            }
             // Las líneas largas se parten en fragmentos legibles (solo presentación).
+            val textColor = if (line.uncertain) {
+                MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f)
+            } else {
+                MaterialTheme.colorScheme.onBackground
+            }
             val segments = remember(line.text) { TextSplitter.split(line.text) }
             segments.forEach { segment ->
                 Text(
                     text = segment,
                     fontSize = fontSizeSp.sp,
                     lineHeight = (fontSizeSp * 1.45f).sp,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    color = textColor,
                 )
                 if (showPinyin) {
                     val pinyin = remember(segment) { PinyinConverter.toPinyin(segment) }

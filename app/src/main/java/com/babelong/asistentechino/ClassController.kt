@@ -238,6 +238,7 @@ object ClassController {
 
     fun stop() {
         if (!_isListening.value) return
+        flushPendingPartial()
         activeEngineRef?.stop()
         stopRecorder()
         sessionFile?.let { sessions.finalize(it) }
@@ -270,8 +271,10 @@ object ClassController {
         val wasRecording = _recording.value
         // 1) finalizar el segmento actual (MediaRecorder propio, o el del motor
         //    offline, que se cierra con su stop()).
+        flushPendingPartial()
         activeEngineRef?.stop()
         stopRecorder()
+        val handoverAtMs = System.currentTimeMillis()
         // 2) motor nuevo
         val engine = engineFor(engineId)
         activeEngineRef = engine
@@ -293,9 +296,36 @@ object ClassController {
             engine.start(RecognitionConfig(languageTag = currentLanguage, muteBeep = currentMuteBeep))
         }
         // 4) registro veraz del cambio
-        sessionFile?.let { sessions.appendMotorChange(it, engineId) }
+        sessionFile?.let { file ->
+            sessions.appendMotorChange(file, engineId)
+            if (_recording.value) {
+                // En qué minuto de la clase arranca el segmento nuevo: el
+                // reproductor lo necesita para saltar a una línea de esta parte.
+                sessions.appendAudioStart(file, segmentIndex, handoverAtMs - startedAtMs)
+            }
+        }
         debugLog("cambio de motor → $engineId (segmento de audio $segmentIndex)")
         lastEngineActivityMs = System.currentTimeMillis()
+    }
+
+    /**
+     * Lo que está en pantalla no se tira nunca: si la sesión (o el motor)
+     * termina con una frase a medias, esa frase se guarda como DUDOSA (≈).
+     * Debe llamarse ANTES de parar el motor — el motor borra su parcial al
+     * parar, y por el flujo `finals` llegaría cuando el fichero ya está cerrado.
+     */
+    private fun flushPendingPartial() {
+        val text = activeEngineRef?.partial?.value ?: return
+        if (text.isEmpty()) return
+        val line = TranscriptLine(
+            offsetMs = (System.currentTimeMillis() - startedAtMs).coerceAtLeast(0L),
+            text = text,
+            uncertain = true,
+        )
+        _lines.update { it + line }
+        sessionFile?.let { file -> sessions.appendLine(file, line) }
+        _partial.value = ""
+        debugLog("parcial sin confirmar (${text.length} car.) guardado como dudoso al parar")
     }
 
     private fun observeEngineIfNeeded() {
@@ -305,13 +335,13 @@ object ClassController {
             merge(engineFor("online").finals, engineFor("ondevice").finals, engineFor("offline").finals)
                 .collect { segment ->
                 lastEngineActivityMs = System.currentTimeMillis()
-                // El offset respecto al inicio de la clase lo calcula el
-                // controlador: así los reinicios o cambios de motor no
-                // descolocan la línea temporal (ni el sincronizado con audio).
-                val offset = (segment.timestampMs - startedAtMs).coerceAtLeast(0L)
-                val line = TranscriptLine(offsetMs = offset, text = segment.text)
-                _lines.update { it + line }
-                sessionFile?.let { file -> sessions.appendLine(file, line) }
+                    // El offset respecto al inicio de la clase lo calcula el
+                    // controlador: así los reinicios o cambios de motor no
+                    // descolocan la línea temporal (ni el sincronizado con audio).
+                    val offset = (segment.timestampMs - startedAtMs).coerceAtLeast(0L)
+                    val line = TranscriptLine(offsetMs = offset, text = segment.text, uncertain = segment.uncertain)
+                    _lines.update { it + line }
+                    sessionFile?.let { file -> sessions.appendLine(file, line) }
             }
         }
         scope.launch {
@@ -330,11 +360,11 @@ object ClassController {
 
     /**
      * Monitor de inanición: en silencio normal el servicio responde con
-     * NO_MATCH en unos segundos, así que si llevamos 45 s sin NINGÚN callback
-     * es que el servicio se ha quedado sin micro. En algunos Xiaomi (MIUI)
-     * pasa cuando nuestra grabación de audio le roba el micrófono al
-     * reconocedor de Google: en ese caso soltamos la grabación, recreamos el
-     * reconocedor y avisamos — la transcripción nunca se queda muerta.
+     * NO_MATCH en unos segundos, así que si lleva 45 s sin NINGUNA respuesta
+     * es que se ha quedado sin micro. En algunos Xiaomi (MIUI) pasa cuando
+     * nuestra grabación de audio le roba el micrófono al reconocedor de Google:
+     * en ese caso soltamos la grabación, recreamos el reconocedor y avisamos —
+     * la transcripción nunca se queda muerta.
      */
     private fun startStarvationMonitor() {
         starvationJob?.cancel()
@@ -346,9 +376,25 @@ object ClassController {
                 // él mismo dueño del micro, así que no aplica.
                 if (activeEngineId == "offline") continue
                 if (!_isListening.value) break
-                val idleMs = System.currentTimeMillis() - lastEngineActivityMs
-                if (idleMs <= STARVATION_TIMEOUT_MS) continue
-                Log.w(TAG, "sin actividad del reconocedor en ${idleMs}ms")
+                val ahora = System.currentTimeMillis()
+                if (ahora - lastEngineActivityMs <= STARVATION_TIMEOUT_MS) continue
+                // Lleva 45 s sin texto. ¿Está sordo o solo es SILENCIO?
+                //  - Con NUESTRA grabación puesta: conflicto de micro, como
+                //    siempre (ahogado puede seguir "respondiendo", así que aquí
+                //    no se puede fiar uno de sus respuestas).
+                //  - Sin ella, solo si además lleva 45 s sin responder NADA.
+                // Un reconocedor que sigue respondiendo (en silencio: NO_MATCH
+                // cada pocos segundos) está SANO. Antes cualquier pausa de 45 s
+                // contaba como inanición y lo reiniciábamos sin necesidad
+                // (clase del 10/12: dos reinicios al final, en silencio).
+                val engine = activeEngineRef ?: break
+                val sinRespuesta = ahora - engine.lastCallbackMs() > STARVATION_TIMEOUT_MS
+                if (!_recording.value && !sinRespuesta) continue
+                Log.w(TAG, "reconocedor sin texto en ${ahora - lastEngineActivityMs}ms")
+                debugLog(
+                    "inanición: ${(ahora - lastEngineActivityMs) / 1000} s sin texto " +
+                        "(grabación=${_recording.value}, sinRespuesta=$sinRespuesta)",
+                )
                 if (_recording.value) {
                     Log.w(TAG, "soltando la grabación para devolver el micro al reconocedor")
                     stopRecorder()
@@ -357,7 +403,7 @@ object ClassController {
                         "He dejado de grabar el audio: este móvil no permite grabar y " +
                             "transcribir a la vez con el servicio de Google. La transcripción sigue."
                 }
-                val engine = activeEngineRef ?: break
+                flushPendingPartial()
                 engine.stop()
                 delay(400)
                 if (_isListening.value) {
@@ -484,6 +530,6 @@ object ClassController {
     private const val AVISO_CHANNEL = "avisos"
     private const val AVISO_NOTIFICATION_ID = 3
 
-    /** Sin ningún callback del servicio durante esto = servicio sin micro. */
+    /** Sin texto del reconocedor durante esto = posible conflicto de micro (ver el monitor). */
     private const val STARVATION_TIMEOUT_MS = 45_000L
 }

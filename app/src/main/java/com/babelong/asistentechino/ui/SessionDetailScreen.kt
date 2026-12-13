@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,10 +53,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import android.util.Log
 import com.babelong.asistentechino.AppGraph
 import com.babelong.asistentechino.data.Session
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -140,8 +143,9 @@ fun SessionDetailScreen(
                     loaded.lines
                 }
                 Column(Modifier.fillMaxSize().padding(padding)) {
+                    // Parte del audio seleccionada (0 = la primera / <id>.m4a).
+                    var part by remember(loaded.id) { mutableIntStateOf(0) }
                     if (loaded.audioFiles.isNotEmpty()) {
-                        var part by remember(loaded.id) { mutableIntStateOf(0) }
                         if (loaded.audioFiles.size > 1) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -161,11 +165,16 @@ fun SessionDetailScreen(
                                 }
                             }
                         }
-                        AudioPlayerBar(
-                            file = loaded.audioFiles[part],
-                            seekToMs = seekToMs,
-                            onSeekHandled = { seekToMs = null },
-                        )
+                        // El reproductor es nuevo para cada parte (key): al cambiar
+                        // de parte el anterior se libera y no suena mientras se
+                        // prepara el nuevo.
+                        key(loaded.audioFiles[part]) {
+                            AudioPlayerBar(
+                                file = loaded.audioFiles[part],
+                                seekToMs = seekToMs,
+                                onSeekHandled = { seekToMs = null },
+                            )
+                        }
                     }
                     if (visibleLines.isEmpty()) {
                         Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -187,7 +196,22 @@ fun SessionDetailScreen(
                             coloredPinyin = coloredPinyin,
                             modifier = Modifier.weight(1f),
                             onLineClick = if (loaded.audioFiles.isNotEmpty()) {
-                                { line -> seekToMs = line.offsetMs }
+                                { line ->
+                                    // La línea lleva el minuto dentro de la CLASE y el
+                                    // reproductor suena una PARTE: se elige la parte que
+                                    // contiene ese instante y se salta al segundo que le
+                                    // corresponde dentro de ella.
+                                    val starts = loaded.audioStartMs
+                                    val index = starts.indexOfLast { it <= line.offsetMs }.coerceAtLeast(0)
+                                    val targetMs = line.offsetMs - starts.getOrElse(index) { 0L }
+                                    Log.d(
+                                        TAG,
+                                        "línea ${line.clockLabel()} → parte ${index + 1}, " +
+                                            "salto a $targetMs ms (arranques=$starts)",
+                                    )
+                                    part = index
+                                    seekToMs = targetMs
+                                }
                             } else {
                                 null
                             },
@@ -318,9 +342,17 @@ private fun AudioPlayerBar(
                 null
             }
         }
+        if (!isActive) {
+            // La parte cambió (o se salió de la pantalla) mientras se preparaba:
+            // no dejar un reproductor huérfano.
+            prepared?.release()
+            return@LaunchedEffect
+        }
         player = prepared
         durationMs = prepared?.duration ?: 0
+        Log.d(TAG, "audio preparado: ${file.name} (${durationMs} ms)")
         prepared?.setOnCompletionListener {
+            Log.d(TAG, "fin de la reproducción")
             playing = false
             positionMs = durationMs
         }
@@ -328,6 +360,7 @@ private fun AudioPlayerBar(
 
     DisposableEffect(Unit) {
         onDispose {
+            Log.d(TAG, "liberando el reproductor")
             player?.release()
             player = null
         }
@@ -341,17 +374,18 @@ private fun AudioPlayerBar(
         }
     }
 
-    // Salto desde una línea de la transcripción.
-    LaunchedEffect(seekToMs) {
+    // Salto desde una línea de la transcripción. Espera a que el audio esté
+    // preparado: al cambiar de parte el reproductor es nuevo y tarda un instante.
+    LaunchedEffect(seekToMs, player) {
         val target = seekToMs ?: return@LaunchedEffect
-        player?.let { p ->
-            val clamped = target.coerceIn(0L, durationMs.toLong())
-            p.seekTo(clamped.toInt())
-            positionMs = clamped.toInt()
-            if (!p.isPlaying) {
-                p.start()
-                playing = true
-            }
+        val p = player ?: return@LaunchedEffect
+        val clamped = target.coerceIn(0L, p.duration.toLong())
+        Log.d(TAG, "saltando a $clamped ms (pedido $target)")
+        p.seekTo(clamped.toInt())
+        positionMs = clamped.toInt()
+        if (!p.isPlaying) {
+            p.start()
+            playing = true
         }
         onSeekHandled()
     }
@@ -410,3 +444,5 @@ private fun copyToClipboard(context: Context, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     clipboard.setPrimaryClip(ClipData.newPlainText("transcripción", text))
 }
+
+private const val TAG = "SessionDetail"

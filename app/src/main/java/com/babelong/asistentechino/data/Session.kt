@@ -8,6 +8,12 @@ data class TranscriptLine(
     val text: String,
     /** Marcada como importante por el usuario (se guarda con prefijo ★ en el .txt). */
     val important: Boolean = false,
+    /**
+     * Frase DUDOSA: el reconocedor la enseñó como parcial pero el turno terminó
+     * sin confirmarla. Se guarda igual (prefijo ≈ en el .txt, tras el ★ si lo hay)
+     * para no perder texto que el usuario ya leyó en pantalla.
+     */
+    val uncertain: Boolean = false,
 ) {
     /** Etiqueta de reloj m:ss; los minutos no se acotan (75:03 = 1h 15min 3s). */
     fun clockLabel(): String {
@@ -18,6 +24,9 @@ data class TranscriptLine(
     companion object {
         /** Prefijo que marca una línea como importante en el fichero de sesión. */
         const val IMPORTANT_MARKER = "★"
+
+        /** Prefijo que marca una línea como dudosa en el fichero de sesión. */
+        const val UNCERTAIN_MARKER = "≈"
 
         /** "01:05" → 65_000 ms; admite minutos por encima de 60 ("75:03"). */
         fun parseClock(label: String): Long {
@@ -41,6 +50,11 @@ data class Session(
     val title: String? = null,
     /** Segmentos de audio de la clase en orden (puede haber varios si se cambió de motor). */
     val audioFiles: List<File> = emptyList(),
+    /**
+     * Minuto de la clase (offset en ms) en que empieza cada segmento de
+     * [audioFiles], en el mismo orden. El primero es siempre 0.
+     */
+    val audioStartMs: List<Long> = emptyList(),
 ) {
     val durationMs: Long get() = lines.lastOrNull()?.offsetMs ?: 0L
     val charCount: Int get() = lines.sumOf { it.text.length }
