@@ -100,6 +100,18 @@ marques como importantes llevan prefijo `★`) y, si se grabó, el audio como
 
 ## Cómo compilar
 
+**La primera vez** (o tras un `git clone` nuevo) descarga lo que no viaja en el
+repositorio por tamaño: el motor de voz offline y su modelo. Los dos scripts son
+de un solo uso y tardan menos de un minuto.
+
+```bash
+./scripts/descargar_sherpa.sh    # AAR de sherpa-onnx (48 MB) → app/libs/
+./scripts/descargar_modelo.sh    # modelo de voz chino (160 MB) → app/src/main/assets/model/
+```
+
+Sin el AAR la compilación se detiene con un aviso que lo recuerda; sin el modelo
+compila, pero el motor «Sherpa» avisa de que no puede arrancar.
+
 ### Con Android Studio (recomendado)
 
 1. Abre la carpeta del proyecto en Android Studio (File → Open).

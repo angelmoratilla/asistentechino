@@ -51,6 +51,14 @@ android {
     }
 }
 
+// El AAR de sherpa-onnx (48 MB) no está en el repo: sin él no compila nada.
+val sherpaAar = file("libs/sherpa-onnx-1.13.8.aar")
+if (!sherpaAar.exists()) {
+    throw GradleException(
+        "Falta app/libs/${sherpaAar.name}: ejecuta ./scripts/descargar_sherpa.sh y vuelve a compilar.",
+    )
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)
@@ -71,7 +79,8 @@ dependencies {
     // Pinyin con marcas tonales, calculado en el propio móvil (sin conexión)
     implementation("com.belerweb:pinyin4j:2.5.1")
 
-    // Motor offline de voz (sherpa-onnx, AAR oficial de GitHub Releases v2.0.1)
+    // Motor offline de voz (sherpa-onnx, AAR oficial de GitHub Releases v1.13.8;
+    // se descarga con scripts/descargar_sherpa.sh)
     implementation(files("libs/sherpa-onnx-1.13.8.aar"))
 
     testImplementation("junit:junit:4.13.2")

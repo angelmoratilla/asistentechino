@@ -12,3 +12,6 @@ captures/
 
 # Modelo offline (160 MB): fuera del repo, se descarga con scripts/descargar_modelo.sh
 app/src/main/assets/model/
+
+# AAR de sherpa-onnx (48 MB): fuera del repo, se descarga con scripts/descargar_sherpa.sh
+app/libs/*.aar
