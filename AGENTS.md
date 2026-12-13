@@ -20,7 +20,10 @@ España). UI en español. Todo gratis, sin API keys.
 
 - **Git/GitHub**: remoto `origin` = `git@github.com:angelmoratilla/asistentechino.git`
   (ramas `main` = v1 congelada y `develop` = trabajo en curso; identidad local del repo:
-  Angel Moratilla `<angelmoratilla@gmail.com>`).
+  Angel Moratilla `<angelmoratilla@gmail.com>`). Si git rechaza un push, preguntar al
+  usuario: el cambio de clave SSH se hace con un procedimiento SUYO que NO se documenta
+  en este fichero ni en ningún otro del repo (petición explícita del usuario; se coló
+  una vez en `cd9f7e9` y hubo que quitarla — que no se repita).
   `.zcode/` está excluido en `.gitignore` (planes internos de la herramienta).
   El modelo offline transducer (153 MB) NO está en el repo: `scripts/descargar_modelo.sh`.
 
@@ -48,7 +51,7 @@ JAVA_HOME=/home/angel/tools/jdk17 ANDROID_HOME=/home/angel/Android/Sdk ./gradlew
 ~/Android/Sdk/platform-tools/adb shell am start -n com.babelong.asistentechino/.MainActivity
 ```
 
-La APK entregable se copia a `apk/AsistenteChino-v1.0-debug.apk`.
+La APK entregable se copia a `apk/AsistenteChino-v1.1.0-offline-debug.apk`.
 
 ### ⚠️ Protocolo de pruebas de sonido (preferencia del usuario)
 
@@ -63,7 +66,7 @@ con el motor de Google silencia la música del móvil (mute anti-pitidos).
 ```bash
 # frase china ~11 s (la URL es el TTS no oficial de Google Translate, va bien)
 curl -s -A "Mozilla/5.0" -o /tmp/frase.mp3 "https://translate.google.com/translate_tts?ie=UTF-8&q=<urlencoded>&tl=zh-CN&client=tw-ob"
-mpv --really-quiet --volume=100 /tmp/frase.mp3   # el móvil escucha por el micro
+ffplay -nodisp -autoexit -loglevel quiet /tmp/frase.mp3   # el móvil escucha por el micro (mpv ya no está instalado)
 # logs del motor: adb logcat -s SpeechEngine ClassController
 ```
 
@@ -133,9 +136,12 @@ líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
    `errorMessage()` (11=desconectado, 12=idioma no soportado, 13=no disponible, 10=rate limit).
 5. **Conflicto de micro en MIUI**: nuestra MediaRecorder (probar MIC y VOICE_RECOGNITION)
    AHOGA al reconocedor de Google recién reiniciado (le llega silencio; ni errores ni
-   parciales). → **Monitor de inanición**: >45 s sin ningún callback ⇒ soltar la grabación,
-   recrear el reconocedor y avisar (la transcripción es prioritaria). La convivencia real
-   llegará con el motor offline v2 (un solo dueño del micro).
+   parciales). → **Monitor de inanición**: >45 s (sondeo cada 15 s) sin parcial no vacío
+   ni frase final ⇒ soltar la grabación, recrear el reconocedor y avisar (la transcripción
+   es prioritaria). OJO: NO_MATCH y onReadyForSpeech NO cuentan como actividad, así que
+   con el reconocedor SANO en silencio también dispara (falsos positivos vistos el
+   10/12 — corrección propuesta, pendiente de decisión del usuario). La convivencia real
+   llegó con el motor offline (un solo dueño del micro).
 6. **Watchdog de vida**: sin `onReadyForSpeech` en 12 s ⇒ recrear. Un servicio de voz
    colgado se ve como "escucha sin resultados jamás". El proceso que hostea el
    RecognitionService es **com.google.android.tts** (Speech Services); `adb shell am
@@ -154,7 +160,7 @@ líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
 10. En MIUI pedir la exención de optimización de batería (la app lo ofrece al escuchar);
     es clave para el FGS con pantalla apagada.
 
-## Estado actual (08/11/2026, noche)
+## Estado actual (13/12/2026)
 
 - **v1 completa + Fase 0 + frases importantes**: el usuario probó la app EN CLASE REAL
   ("funciona bastante bien") y pidió marcar frases. Implementado y VERIFICADO en el móvil
@@ -182,7 +188,8 @@ líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
   lector, no del motor. Con el pinyin debajo, el offline es utilizable para
   seguir la clase. Nota de proceso: el A/B con Google falló dos veces por el
   conflicto de micro (grabación ON ahoga a Google en MIUI) — con grabación OFF
-  funcionó; se bajó STARVATION_TIMEOUT a 15 s y un push de prefs roto por stdin
+  funcionó; se bajó el período de sondeo del monitor de inanición a 15 s (el umbral
+  siguió en 45 s) y un push de prefs roto por stdin
   VACIÓ el fichero de ajustes (restaurar ajustes por UI, no por fichero).
   Pendiente de pulir antes de fusionar a main: validar precisión con voz humana real
   (no solo TTS), quitar los modos debug cuando ya no hagan falta, y decidir el fluxo
@@ -251,18 +258,16 @@ líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
   en buildIntent con OnDeviceModelManager.queryTag) — con zh-CN daba code=12 incluso
   con el modelo instalado; (2) VERIFICADO con la voz del usuario: on-device SIN
   grabación transcribe en vivo (我是学生 / 大家好我叫王改 / 我叫安凯 ✓);
-  (3) on-device CON grabación activa → code=11 ERROR_CLIENT en bucle (MIUI otra vez);
-  (4) Google online + grabación → starve → auto-degradación en 15 s (funciona, se
-  pierde solo la grabación). MATRIZ RECOMENDADA PARA CLASES: Sherpa = transcripción +
-  grabación SIEMPRE; Google online = transcripción (sacrifica grabación sola);
-  on-device = transcripción SIN grabación (y solo si Google no ha evictado el modelo —
-  si falla, botón Comprobar/descargar modelo).: «Google en el móvil» falla en clase normal y la
-  app pasa sola al online (el usuario lo vivió de nuevo el 03/12). Hipótesis principal:
-  CARRERA al arrancar — si el MediaRecorder de la grabación se hace con el micro antes
-  que el reconocedor on-device, lo ahoga (patrón MIUI conocido); el 28/11 por la mañana
-  ganó el reconocedor (funcionó 89 min), el 03/12 por la tarde perdió. Con el fix de
-  NO_MATCH + inanición a 15 s, la app ahora suelta la grabación y reintenta on-device
-  antes de rendirse — pero faltaba VISIBILIDAD de los errores del motor Google.
+  (3) on-device CON grabación activa → code=11 (= ERROR_SERVER_DISCONNECTED; aquí se
+  anotó una vez como ERROR_CLIENT, que es el 5) en bucle (MIUI otra vez);
+  (4) Google online + grabación → starve → el monitor de inanición suelta la grabación.
+  OJO con los tiempos: el umbral real es 45 s + sondeo cada 15 s (45-60 s); lo antes
+  anotado aquí como «15 s» era el PERÍODO DE SONDEO — `STARVATION_TIMEOUT_MS` nunca
+  cambió de 45 s en ningún commit.
+  MATRIZ RECOMENDADA PARA CLASES: Sherpa = transcripción + grabación SIEMPRE; Google
+  online = transcripción (sacrifica grabación sola); on-device = transcripción SIN
+  grabación (y solo si Google no ha evictado el modelo — si falla, botón
+  Comprobar/descargar modelo). CONFIRMADA POR EL USUARIO EN CLASE REAL EL 10/12 (abajo).
 - **Telemetría de motores Google añadida (09/12)**: `DiagnosableEngine.diagLine` —
   GoogleSpeechEngine publica errores=$errCount últimoError=$code ready=$readyCount
   haceMs=$ago en la línea de diagnóstico del .log de sesión (OfflineSpeechEngine ya
@@ -276,15 +281,45 @@ líneas `mm:ss\ttexto`, pie `# fin=`; audio hermano `<mismo-nombre>.m4a`.
   LECCIÓN de automatización: los BACK cierran el ModalBottomSheet entero y los
   swipe-down al inicio del contenido lo mantienen; los chips con scroll horizontal
   necesitan swipe izq→der en su fila (y=1466 era la fila de auto-parada).
+- **Clase del 10/12 (jueves, 19:05:43-20:06:57, 61 min) — «Google en el móvil» SIN
+  grabación**: el modelo descargado el 09/12 seguía presente y el motor aguantó LA CLASE
+  ENTERA sin cambio de motor, sin crash y sin reversión (`ready` 3→352, ~350 reinicios
+  auto-curados; 112 errores: 3 al arrancar con code=11 y, a partir del 4.º, code=7
+  NO_MATCH). El usuario arrancó a las 19:04:57 CON grabación → code=11 ×3 sin llegar a
+  `ready` en 30 s → paró y reinició sin grabación 9 s después (aplicó la matriz él solo;
+  primera línea a los 11 s; esta clase NO tiene audio). Captura: 240 líneas / 3.883
+  hanzi = 65 hanzi/min, frente a 114 del 28/11 con el mismo motor — clase más
+  participativa (alumnos contestando, español suelto) y/o modelo nuevo: lo descargado
+  el 09/12 era una «actualización»; sin grabación no se puede dirimir. ⭐ = 0 por tercera
+  clase consecutiva. Ajustes del móvil tras la clase: motor=ondevice, grabar_audio=false,
+  auto-parada 120.
+  **Dos defectos encontrados en esta clase (propuestos al usuario el 13/12, SIN
+  implementar — pedir decisión antes de tocar código)**:
+  (a) *Parcial descartado en NO_MATCH*: `onError(NO_MATCH)` solo reinicia la escucha; el
+  parcial que estaba en pantalla no se guarda nunca (y se queda pegado hasta el
+  siguiente). De 69 parciales muestreados por el .log, 19 no están en el .txt (entre 3 y
+  19 serían descartados; p. ej. `我们不读了跟夏洛特不同另一个孩子卢卡他选` → luego solo se
+  guardó `刚空力学校普通`). Los huecos de 108 s (32:24) y 164 s (56:06) NO fueron
+  silencio: había parcial en pantalla.
+  (b) *Falsos positivos del monitor de inanición*: `lastEngineActivityMs` solo la
+  refrescan parciales no vacíos, finales y TRANSICIONES a Listening (repetir `Listening`
+  no emite: el StateFlow no cambia) — NO_MATCH y onReady no cuentan. Con el reconocedor
+  SANO en silencio dispara a los 45-60 s: `stop()+start()` hacia las ~20:03 y ~20:05
+  (reinicios → 0 en el .log; sin traza propia, solo Log.w). Inocuo sin grabación; con
+  grabación + motor Google mataría la grabación con un aviso falso.
+  Homófonos del on-device tan malos como los de Sherpa: 何尝 14 aciertos vs 13 variantes
+  (合唱/核桃/核糖/和常/合常/河长/和糖/荷塘/核长), 反问 3 vs 5, 出息 1 vs 5, 应试教育 0.
 - La app está instalada como debug; reinstalar con `-r` conserva datos.
 
 ## Hoja de ruta acordada
 
-- **Fase 1 (siguiente, el gran bloque)**: motor offline propio (Vosk/sherpa-onnx) — la app
-  dueña del `AudioRecord` alimenta reconocedor + grabación + análisis. Desbloquea:
-  grabación+transcripción sin conflicto, sin pitidos, sin conexión, detección automática
-  de idioma. Coste: +15-25 MB APK y +40-150 MB de modelo. Validar precisión comparando
-  con Google sobre grabaciones reales.
+- **Fase 1 (IMPLEMENTADA en develop: motor Sherpa; falta validar con el profesor y
+  decidir el flujo del ajuste de grabación)**: motor offline propio — la app dueña del
+  `AudioRecord` alimenta reconocedor + grabación + análisis. Desbloquea:
+  grabación+transcripción sin conflicto, sin pitidos, sin conexión.
+- **Propuestas pendientes de decisión del usuario (13/12, tras la clase del 10/12)**:
+  guardar el parcial al llegar NO_MATCH (marcado como dudoso); contar NO_MATCH/onReady
+  como vida en el monitor de inanición; corrección de homófonos (何尝→合唱…) por contexto.
 - **Fase 2**: diccionario al toque (CC-CEDICT, +4-10 MB APK) con vocabulario guardado;
   diarización profesor/alumnos (sherpa speaker embedding, +25-30 MB); export Anki.
 - **Fase 3**: "pulir con IA" post-clase (puntuación, homófonos, traducción vía LLM con API
